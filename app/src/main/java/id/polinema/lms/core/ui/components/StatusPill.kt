@@ -14,6 +14,24 @@ import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.model.TaskStatus
 import id.polinema.lms.core.model.UrgencyLevel
 import id.polinema.lms.core.ui.theme.PolinemaTheme
+import id.polinema.lms.core.ui.theme.TABULAR
+
+data class PillStyle(val bg: Color, val fg: Color, val label: String)
+
+/** Satu sumber kebenaran untuk label & warna status (Draft amber, Terkumpul hijau, Terlewat merah). */
+@Composable
+fun statusPillStyle(status: TaskStatus, urgency: UrgencyLevel, relativeCountdown: String, isNew: Boolean = false): PillStyle {
+    val colors = PolinemaTheme.colors
+    return when {
+        status == TaskStatus.SUBMITTED -> PillStyle(colors.submittedGreenBg, colors.submittedGreenFg, "Terkumpul")
+        status == TaskStatus.DRAFT -> PillStyle(colors.draftAmberBg, colors.draftAmberFg, "Draft")
+        urgency == UrgencyLevel.OVERDUE -> PillStyle(colors.dangerBg, colors.dangerFg, relativeCountdown)
+        urgency == UrgencyLevel.CRITICAL -> PillStyle(colors.dangerBg, colors.dangerFg, relativeCountdown)
+        urgency == UrgencyLevel.WARNING -> PillStyle(colors.draftAmberBg, colors.draftAmberFg, relativeCountdown)
+        isNew -> PillStyle(colors.primarySoftBg, colors.primarySoftFg, "Baru")
+        else -> PillStyle(colors.surfaceSubtle, colors.textSecondary, relativeCountdown)
+    }
+}
 
 @Composable
 fun StatusPill(
@@ -23,19 +41,8 @@ fun StatusPill(
     isNew: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val colors = PolinemaTheme.colors
-    val (bg, fg, label) = when {
-        status == TaskStatus.SUBMITTED -> Triple(colors.submittedGreenBg, colors.submittedGreenFg, "Terkirim")
-        status == TaskStatus.DRAFT -> Triple(colors.draftAmberBg, colors.draftAmberFg, "Draft")
-        urgency == UrgencyLevel.OVERDUE || urgency == UrgencyLevel.CRITICAL ->
-            Triple(colors.dangerBg, colors.dangerFg, relativeCountdown)
-        urgency == UrgencyLevel.WARNING ->
-            Triple(colors.draftAmberBg, colors.draftAmberFg, relativeCountdown)
-        isNew -> Triple(colors.primarySoftBg, colors.primarySoftFg, "Baru")
-        else -> Triple(colors.surfaceSubtle, colors.textSecondary, relativeCountdown)
-    }
-
-    StatusBadgeRaw(text = label, bg = bg, fg = fg, modifier = modifier)
+    val s = statusPillStyle(status, urgency, relativeCountdown, isNew)
+    StatusBadgeRaw(text = s.label, bg = s.bg, fg = s.fg, modifier = modifier)
 }
 
 @Composable
@@ -47,13 +54,13 @@ fun StatusBadgeRaw(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
             color = fg,
             maxLines = 1,
         )
