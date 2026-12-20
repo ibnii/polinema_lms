@@ -7,6 +7,8 @@
     <!-- Alarm presisi opsional (diberikan pengguna di Pengaturan); WorkManager tetap jadi cadangan. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Pembaruan dalam aplikasi: memasang APK rilis GitHub (tetap dikonfirmasi pengguna). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".PolinemaLmsApp"
@@ -33,6 +35,13 @@
                 <data
                     android:scheme="polinema"
                     android:host="assign" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="polinema"
+                    android:host="update" />
             </intent-filter>
         </activity>
 

@@ -63,6 +63,7 @@ import id.polinema.lms.core.ui.theme.PolinemaTheme
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onOpenUpdate: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -294,6 +295,29 @@ fun SettingsScreen(
                         OutlinedButton(onClick = { viewModel.setManualWeek(null) }) { Text("Otomatis") }
                         OutlinedButton(onClick = { viewModel.setManualWeek(((state.manualWeek ?: 1) - 1).coerceIn(1, 16)) }) { Text("-1") }
                         OutlinedButton(onClick = { viewModel.setManualWeek(((state.manualWeek ?: 1) + 1).coerceIn(1, 16)) }) { Text("+1") }
+                    }
+                }
+            }
+
+            Surface(
+                shape = CardShape,
+                color = colors.surfaceCard,
+                modifier = Modifier.warmShadow(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text("Pembaruan Aplikasi", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Versi terpasang: v${state.appVersion}. Pemberitahuan muncul otomatis saat versi baru tersedia.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenUpdate,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Cek Pembaruan")
                     }
                 }
             }

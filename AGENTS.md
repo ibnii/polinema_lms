@@ -28,6 +28,7 @@ polinema_lms/
     │   ├── scraper/                 # SiakadScraper, SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
     │   ├── database/                # AppDatabase, Entities, DAOs
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
+    │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
     │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/NextUpCard, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
@@ -40,7 +41,8 @@ polinema_lms/
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
         ├── more/                    # MoreMenuScreen
-        └── settings/                # SettingsScreen (pengingat, minggu aktif, baterai, tema, Logout)
+        ├── settings/                # SettingsScreen (pengingat kustom ≤10, minggu aktif, baterai, tema, pembaruan, Logout)
+        └── update/                  # UpdateScreen (cek, unduh, pasang APK rilis terbaru)
 ```
 
 ## Commands
@@ -51,7 +53,7 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
 
 ## Gotchas & Hard Constraints
 1. **Zero Password Storage:** Password SiAkad hanya dipakai sekali saat login awal (`SiakadScraper.authenticate`), tidak pernah disimpan di Room DB, `EncryptedSharedPreferences`, atau log.
-2. **Strict Host Allowlist & TLS On:** Cookie sesi hanya dikirim ke `siakad.polinema.ac.id`, `slc.polinema.ac.id`, `lmsslc.polinema.ac.id`. Verifikasi TLS selalu aktif; `res/raw/polinema_intermediates.pem` hanya membantu melengkapi rantai (bukan trust anchor) dan perlu diperbarui sebelum Nov 2027. Handshake SPADA selalu dimulai dari cookie SPADA/Moodle yang bersih (termasuk cookie domain-wide `.polinema.ac.id`).
+2. **Strict Host Allowlist & TLS On:** Cookie sesi hanya dikirim ke `siakad.polinema.ac.id`, `slc.polinema.ac.id`, `lmsslc.polinema.ac.id`. Satu-satunya jaringan lain adalah pembaruan aplikasi (`core/update`): permintaan publik tanpa cookie ke host GitHub (`api.github.com`, `github.com`, CDN aset rilis) lewat klien OkHttp terpisah, dan APK wajib cocok dengan `SHA256SUMS.txt` rilis sebelum dipasang. Verifikasi TLS selalu aktif; `res/raw/polinema_intermediates.pem` hanya membantu melengkapi rantai (bukan trust anchor) dan perlu diperbarui sebelum Nov 2027. Handshake SPADA selalu dimulai dari cookie SPADA/Moodle yang bersih (termasuk cookie domain-wide `.polinema.ac.id`).
 3. **`ClaudeToDoList.md`:** Kelima area logika kompleks sudah dipoles; sisa batasan per area (yang perlu diverifikasi di perangkat/akun nyata) dicatat di sana.
 4. **Draft vs Final Visual Contract:** Status `DRAFT` wajib tampil amber/peringatan dan **tidak** membatalkan pengingat deadline (WorkManager maupun alarm presisi); `SUBMITTED` tampil hijau.
 5. **Exact alarm opsional:** Pakai `SCHEDULE_EXACT_ALARM` (diberikan pengguna), jangan `USE_EXACT_ALARM`. WorkManager tetap jadi cadangan; dedupe lewat `notification_logs`.

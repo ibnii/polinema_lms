@@ -77,6 +77,8 @@ import id.polinema.lms.feature.grades.GradesScreen
 import id.polinema.lms.feature.grades.GradesViewModel
 import id.polinema.lms.feature.more.MoreMenuScreen
 import id.polinema.lms.feature.settings.SettingsScreen
+import id.polinema.lms.feature.update.UpdateScreen
+import id.polinema.lms.feature.update.UpdateViewModel
 import id.polinema.lms.feature.settings.SettingsViewModel
 import id.polinema.lms.feature.tasks.TaskFilterTab
 import id.polinema.lms.feature.tasks.TasksScreen
@@ -111,6 +113,8 @@ fun PolinemaNavHost(
     appContext: Context,
     deepLinkAssignCmid: String?,
     onDeepLinkConsumed: () -> Unit,
+    openUpdate: Boolean,
+    onUpdateLinkConsumed: () -> Unit,
     onThemeChanged: (ThemeMode) -> Unit,
 ) {
     val navController = rememberNavController()
@@ -151,6 +155,13 @@ fun PolinemaNavHost(
             val targetCmid = deepLinkAssignCmid
             onDeepLinkConsumed()
             navController.navigate("assignment/$targetCmid")
+        }
+    }
+
+    LaunchedEffect(openUpdate) {
+        if (openUpdate) {
+            onUpdateLinkConsumed()
+            navController.navigate("update") { launchSingleTop = true }
         }
     }
 
@@ -326,6 +337,7 @@ fun PolinemaNavHost(
                     SettingsScreen(
                         viewModel = settingsVm,
                         onBack = { navController.popBackStack() },
+                        onOpenUpdate = { navController.navigate("update") { launchSingleTop = true } },
                         onLoggedOut = {
                             sessionGeneration++
                             navController.navigate("login") {
@@ -333,6 +345,10 @@ fun PolinemaNavHost(
                             }
                         },
                     )
+                }
+                screen("update") {
+                    val updateVm = remember { UpdateViewModel(appContext) }
+                    UpdateScreen(viewModel = updateVm, onBack = { navController.popBackStack() })
                 }
             }
             }

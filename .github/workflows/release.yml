@@ -23,6 +23,8 @@ jobs:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -66,13 +68,27 @@ jobs:
           cp "$APK" "dist/PolinemaLMS-$TAG.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
+      # Catatan rilis = pesan commit sejak tag sebelumnya; ditampilkan juga di layar Pembaruan app.
+      - name: Susun catatan rilis
+        run: |
+          PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          {
+            echo "## Yang baru"
+            if [ -n "$PREV" ]; then
+              git log --no-merges --pretty='- %s' "$PREV..HEAD"
+            else
+              git log --no-merges --pretty='- %s' -n 20
+            fi
+          } > dist/RELEASE_NOTES.md
+          cat dist/RELEASE_NOTES.md
+
       - name: Terbitkan GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           name: PolinemaLMS ${{ env.TAG }}
-          generate_release_notes: true
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/PolinemaLMS.apk
             dist/PolinemaLMS-${{ env.TAG }}.apk

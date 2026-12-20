@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.DateUtils
+import id.polinema.lms.core.update.ReleaseInfo
 
 class NotificationHelper(private val context: Context) {
 
@@ -34,8 +35,16 @@ class NotificationHelper(private val context: Context) {
         ).apply {
             description = "Pengingat lokal sebelum batas waktu pengumpulan tugas"
         }
+        val updateChannel = NotificationChannel(
+            CHANNEL_APP_UPDATES,
+            "Pembaruan Aplikasi",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Pemberitahuan saat versi baru PolinemaLMS tersedia untuk diunduh"
+        }
         manager.createNotificationChannel(newTasksChannel)
         manager.createNotificationChannel(deadlineChannel)
+        manager.createNotificationChannel(updateChannel)
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -103,6 +112,30 @@ class NotificationHelper(private val context: Context) {
         NotificationManagerCompat.from(context).notify(("due_${task.cmid}_${minutesLeft}m").hashCode(), notif)
     }
 
+    fun notifyUpdateAvailable(release: ReleaseInfo) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_DEEP_LINK)).apply {
+            setPackage(context.packageName)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            UPDATE_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Pembaruan tersedia: v${release.versionName}")
+            .setContentText("Ketuk untuk mengunduh dan memasang versi terbaru PolinemaLMS.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        NotificationManagerCompat.from(context).notify(UPDATE_NOTIFICATION_ID, notif)
+    }
+
     private fun buildDeepLinkIntent(cmid: String): PendingIntent {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("polinema://assign/$cmid")).apply {
             setPackage(context.packageName)
@@ -119,5 +152,8 @@ class NotificationHelper(private val context: Context) {
     companion object {
         const val CHANNEL_NEW_TASKS = "channel_new_tasks"
         const val CHANNEL_DEADLINE_ALERTS = "channel_deadline_alerts"
+        const val CHANNEL_APP_UPDATES = "channel_app_updates"
+        const val UPDATE_DEEP_LINK = "polinema://update"
+        private const val UPDATE_NOTIFICATION_ID = 9100
     }
 }

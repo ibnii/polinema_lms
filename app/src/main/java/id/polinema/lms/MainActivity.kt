@@ -14,11 +14,13 @@ import id.polinema.lms.feature.navigation.PolinemaNavHost
 class MainActivity : ComponentActivity() {
 
     private var deepLinkAssignCmid by mutableStateOf<String?>(null)
+    private var deepLinkUpdate by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         deepLinkAssignCmid = extractAssignCmid(intent)
+        deepLinkUpdate = isUpdateLink(intent)
 
         val app = application as PolinemaLmsApp
         val container = app.container
@@ -31,6 +33,8 @@ class MainActivity : ComponentActivity() {
                     appContext = applicationContext,
                     deepLinkAssignCmid = deepLinkAssignCmid,
                     onDeepLinkConsumed = { deepLinkAssignCmid = null },
+                    openUpdate = deepLinkUpdate,
+                    onUpdateLinkConsumed = { deepLinkUpdate = false },
                     onThemeChanged = { mode -> currentTheme = mode },
                 )
             }
@@ -40,7 +44,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         deepLinkAssignCmid = extractAssignCmid(intent)
+        deepLinkUpdate = isUpdateLink(intent)
     }
+
+    private fun isUpdateLink(intent: Intent?): Boolean =
+        intent?.data?.let { it.scheme == "polinema" && it.host == "update" } == true
 
     private fun extractAssignCmid(intent: Intent?): String? {
         val data = intent?.data ?: return null

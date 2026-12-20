@@ -7,6 +7,7 @@ import id.polinema.lms.core.notification.DeadlineReminderScheduler
 import id.polinema.lms.core.notification.NewTaskWorker
 import id.polinema.lms.core.notification.SyncServicesProvider
 import id.polinema.lms.core.security.SessionStore
+import id.polinema.lms.core.update.UpdateCheckWorker
 
 class PolinemaLmsApp : Application(), SyncServicesProvider {
 
@@ -15,6 +16,7 @@ class PolinemaLmsApp : Application(), SyncServicesProvider {
     override fun onCreate() {
         super.onCreate()
         container.notificationHelper.ensureChannels()
+        UpdateCheckWorker.schedulePeriodic(this)
         if (container.sessionStore.load() != null) {
             NewTaskWorker.schedulePeriodic(this)
         }

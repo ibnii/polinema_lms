@@ -11,6 +11,7 @@ import id.polinema.lms.core.model.ReminderRules
 import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.notification.NewTaskWorker
+import id.polinema.lms.core.update.AppUpdater
 import id.polinema.lms.core.security.SessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,7 @@ data class SettingsUiState(
     val manualWeek: Int? = null,
     val lastSyncLabel: String = "Belum disinkronkan",
     val confirmLogoutVisible: Boolean = false,
+    val appVersion: String = "",
 )
 
 class SettingsViewModel(
@@ -72,6 +74,7 @@ class SettingsViewModel(
                 reminderRules = container.sessionStore.getReminderRules(),
                 manualWeek = manualWeek,
                 lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs),
+                appVersion = AppUpdater(appContext).installedVersion,
             )
             healStudentName()
         }
