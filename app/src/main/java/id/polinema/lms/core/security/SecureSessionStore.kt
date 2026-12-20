@@ -70,64 +70,124 @@ class InMemorySessionStore : SessionStore {
     }
 }
 
-class SecureSessionStore(context: Context) : SessionStore {
-    private val prefs: SharedPreferences by lazy {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            PREFS_FILE,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+/**
+ * Sesi & preferensi di SharedPreferences biasa, setiap nilai dienkripsi [ValueCipher]
+ * (AES-GCM, kunci Android Keystore). Data lama dari `EncryptedSharedPreferences` dipindahkan sekali
+ * lalu file lamanya dihapus; bila gagal dibaca, pengguna cukup login ulang.
+ */
+class SecureSessionStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val cipher: ValueCipher,
+    private val legacyReader: (() -> Map<String, String>?)? = null,
+    private val deleteLegacy: () -> Unit = {},
+) : SessionStore {
+
+    constructor(context: Context) : this(
+        prefs = context.applicationContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE),
+        cipher = KeystoreCipher(),
+        legacyReader = { readLegacy(context.applicationContext) },
+        deleteLegacy = { context.applicationContext.deleteSharedPreferences(LEGACY_PREFS_FILE) },
+    )
+
+    @Volatile
+    private var migrated = false
+
+    private fun migrateIfNeeded() {
+        if (migrated) return
+        synchronized(this) {
+            if (migrated) return
+            if (!prefs.getBoolean(KEY_MIGRATED, false)) {
+                val legacy = legacyReader?.let { runCatching(it).getOrNull() }
+                val editor = prefs.edit()
+                legacy?.forEach { (key, value) ->
+                    if (key in MIGRATED_KEYS) editor.putString(key, cipher.encrypt(value, key))
+                }
+                editor.putBoolean(KEY_MIGRATED, true).commit()
+                runCatching(deleteLegacy)
+            }
+            migrated = true
+        }
+    }
+
+    private fun read(key: String): String? {
+        migrateIfNeeded()
+        val raw = prefs.getString(key, null) ?: return null
+        return cipher.decrypt(raw, key)
+    }
+
+    private fun write(key: String, value: String?) {
+        migrateIfNeeded()
+        val editor = prefs.edit()
+        if (value == null) editor.remove(key) else editor.putString(key, cipher.encrypt(value, key))
+        editor.apply()
     }
 
     override fun save(creds: SessionCredentials) {
-        prefs.edit().putString(KEY_CREDS, SessionCodec.encode(creds)).apply()
+        write(KEY_CREDS, SessionCodec.encode(creds))
     }
 
     override fun load(): SessionCredentials? {
-        val raw = prefs.getString(KEY_CREDS, null) ?: return null
+        val raw = read(KEY_CREDS) ?: return null
         return SessionCodec.decode(raw)
     }
 
     override fun clear() {
-        prefs.edit().remove(KEY_CREDS).apply()
+        write(KEY_CREDS, null)
     }
 
     override fun getReminderRules(): List<ReminderRule> {
-        prefs.getString(KEY_REMINDER_RULES, null)?.let { raw ->
+        read(KEY_REMINDER_RULES)?.let { raw ->
             return if (raw.isBlank()) emptyList() else ReminderRules.decode(raw)
         }
         // Format lama: daftar jam yang dicentang ("24,6,1"). Belum pernah diatur → bawaan (24 jam).
-        val legacy = prefs.getString(KEY_REMINDER_HOURS, null) ?: return ReminderRules.DEFAULT
+        val legacy = read(KEY_REMINDER_HOURS) ?: return ReminderRules.DEFAULT
         val hours = legacy.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
         return ReminderRules.fromLegacyHours(hours)
     }
 
     override fun setReminderRules(rules: List<ReminderRule>) {
-        prefs.edit()
-            .putString(KEY_REMINDER_RULES, ReminderRules.encode(ReminderRules.normalize(rules)))
-            .remove(KEY_REMINDER_HOURS)
-            .apply()
+        write(KEY_REMINDER_RULES, ReminderRules.encode(ReminderRules.normalize(rules)))
+        write(KEY_REMINDER_HOURS, null)
     }
 
     override fun getThemeMode(): ThemeMode {
-        val raw = prefs.getString(KEY_THEME, null) ?: return ThemeMode.LIGHT
+        val raw = read(KEY_THEME) ?: return ThemeMode.LIGHT
         return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.LIGHT)
     }
 
     override fun setThemeMode(mode: ThemeMode) {
-        prefs.edit().putString(KEY_THEME, mode.name).apply()
+        write(KEY_THEME, mode.name)
     }
 
     companion object {
-        private const val PREFS_FILE = "polinema_secure_session"
-        private const val KEY_CREDS = "session_creds"
-        private const val KEY_REMINDER_HOURS = "reminder_hours"
-        private const val KEY_REMINDER_RULES = "reminder_rules"
-        private const val KEY_THEME = "theme_mode"
+        private const val PREFS_FILE = "polinema_session_v2"
+        private const val LEGACY_PREFS_FILE = "polinema_secure_session"
+        private const val KEY_MIGRATED = "migrated_from_legacy"
+        internal const val KEY_CREDS = "session_creds"
+        internal const val KEY_REMINDER_HOURS = "reminder_hours"
+        internal const val KEY_REMINDER_RULES = "reminder_rules"
+        internal const val KEY_THEME = "theme_mode"
+        private val MIGRATED_KEYS = setOf(KEY_CREDS, KEY_REMINDER_HOURS, KEY_REMINDER_RULES, KEY_THEME)
+
+        /**
+         * Baca sekali isi `EncryptedSharedPreferences` versi lama (androidx.security-crypto, deprecated).
+         * Satu-satunya pemakaian pustaka itu; boleh dihapus setelah semua pengguna sudah migrasi.
+         */
+        @Suppress("DEPRECATION")
+        private fun readLegacy(context: Context): Map<String, String>? {
+            val plain = context.getSharedPreferences(LEGACY_PREFS_FILE, Context.MODE_PRIVATE)
+            if (plain.all.isEmpty()) return null
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            val legacy = EncryptedSharedPreferences.create(
+                context,
+                LEGACY_PREFS_FILE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+            return MIGRATED_KEYS.mapNotNull { key -> legacy.getString(key, null)?.let { key to it } }.toMap()
+        }
     }
 }

@@ -24,6 +24,17 @@ object MoodleUrlSecurity {
         }.getOrDefault("")
     }
 
+    private val NUMERIC_ID = Regex("""^\d{1,12}$""")
+
+    /** ID Moodle (cmid/courseId) hanya boleh angka: mencegah sisipan parameter lewat deep link. */
+    fun isValidMoodleId(raw: String?): Boolean = raw != null && NUMERIC_ID.matches(raw)
+
+    /** @throws IllegalArgumentException bila [raw] bukan ID numerik Moodle. */
+    fun requireMoodleId(raw: String): String {
+        require(isValidMoodleId(raw)) { "ID Moodle tidak valid." }
+        return raw
+    }
+
     fun sanitizeHtml(rawHtml: String): String {
         if (rawHtml.isBlank()) return ""
         return Jsoup.clean(

@@ -18,19 +18,19 @@ class MoodleCourseScraper(
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
     suspend fun fetchCourseDetail(courseId: String): CourseDetail {
-        val url = "${moodleBaseUrl}course/view.php?id=$courseId"
+        val url = "${moodleBaseUrl}course/view.php?id=${MoodleUrlSecurity.requireMoodleId(courseId)}"
         val html = coordinator.fetchMoodleHtml(url)
         return parseCoursePage(html, courseId, moodleBaseUrl)
     }
 
     suspend fun fetchFolderModule(cmid: String): FolderModuleData {
-        val url = "${moodleBaseUrl}mod/folder/view.php?id=$cmid"
+        val url = "${moodleBaseUrl}mod/folder/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val html = coordinator.fetchMoodleHtml(url)
         return parseFolderPage(html, cmid, moodleBaseUrl)
     }
 
     suspend fun fetchPageModule(cmid: String): PageModuleData {
-        val url = "${moodleBaseUrl}mod/page/view.php?id=$cmid"
+        val url = "${moodleBaseUrl}mod/page/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val html = coordinator.fetchMoodleHtml(url)
         return parsePageModule(html, cmid)
     }

@@ -22,7 +22,7 @@ class MoodleAssignStatusScraper(
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
     suspend fun verifyTaskStatus(cmid: String, userClass: String?): VerifiedTaskStatus {
-        val url = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
+        val url = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val res = coordinator.fetchMoodleResponse(url)
         if (res.code == 429 || res.code in 500..599) throw MoodleServerBusyException(res.code)
         return parseStatus(res.body, res.finalUrl, userClass, cmid)

@@ -27,6 +27,11 @@ class AuthenticatedImageLoader(
     }
     private val locks = HashMap<String, Mutex>()
 
+    /** Kosongkan cache memori (dipakai saat logout; cache disk dihapus [LocalFileWiper]). */
+    fun clearMemory() {
+        memory.evictAll()
+    }
+
     fun isAllowed(url: String): Boolean = MoodleUrlSecurity.safeResolveMoodleUrl(url).isNotBlank()
 
     suspend fun load(url: String): Bitmap? {

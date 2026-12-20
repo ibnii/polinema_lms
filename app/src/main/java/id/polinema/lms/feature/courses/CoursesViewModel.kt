@@ -1,5 +1,6 @@
 package id.polinema.lms.feature.courses
 
+import id.polinema.lms.core.network.DownloadPaths
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -183,8 +184,8 @@ class CoursesViewModel(
     fun downloadAndOpenFile(context: Context, fileName: String, url: String) {
         viewModelScope.launch {
             _detailState.value = _detailState.value.copy(statusMessage = "Mengunduh $fileName...")
-            val safeName = fileName.replace(Regex("""[^\w.\- ]"""), "_").ifBlank { "materi.bin" }
-            val target = File(File(context.cacheDir, "downloads"), safeName)
+            val target = DownloadPaths.targetFor(context.cacheDir, url, fileName, "materi.bin")
+            val safeName = target.name
             val res = container.sessionCoordinator.downloadAuthenticatedFile(url, target)
             res.onSuccess { file ->
                 _detailState.value = _detailState.value.copy(statusMessage = null)

@@ -1,5 +1,6 @@
 package id.polinema.lms.feature.assignment
 
+import id.polinema.lms.core.network.DownloadPaths
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -403,8 +404,8 @@ class AssignmentViewModel(
 
     fun downloadAttachment(context: Context, file: AssignmentFile) {
         viewModelScope.launch {
-            val safeName = file.name.replace(Regex("""[^\w.\- ]"""), "_").ifBlank { "lampiran.bin" }
-            val target = File(File(context.cacheDir, "downloads"), safeName)
+            val target = DownloadPaths.targetFor(context.cacheDir, file.url, file.name, "lampiran.bin")
+            val safeName = target.name
             container.sessionCoordinator.downloadAuthenticatedFile(file.url, target)
                 .onSuccess { downloaded ->
                     if (FileViewerKind.of(file.name, file.mimeType) != FileViewerKind.OTHER) {

@@ -7,7 +7,7 @@ Referensi kontrak & logika scraping web: `/Users/ibennn/Developer/Project/Poline
 
 ## Tech Stack & Dependencies
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3 (Light & Dark themes), Navigation Compose
-- **Persistence & Security:** Room DB (KSP), `EncryptedSharedPreferences` (`security-crypto`, zero password storage)
+- **Persistence & Security:** Room DB (KSP), SharedPreferences terenkripsi AES-256-GCM dengan kunci Android Keystore (`KeystoreCipher`, zero password storage); `security-crypto` hanya untuk migrasi sekali dari `EncryptedSharedPreferences` lama
 - **Networking & Scraping:** OkHttp (`PersistentCookieJar` terisolasi allowlist `*.polinema.ac.id`), Jsoup, Kotlinx Serialization
 - **Background & Notifications:** Android WorkManager (`PeriodicWorkRequest` 15 menit + `OneTimeWorkRequest` deadline reminders)
 - **Testing:** JUnit4, Robolectric, Room Testing, WorkManager Testing, OkHttp MockWebServer, Coroutines Test
@@ -23,8 +23,8 @@ polinema_lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
     │   ├── domain/                  # DateUtils, CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
-    │   ├── security/                # SecureSessionStore (EncryptedSharedPreferences)
-    │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect
+    │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), LocalFileWiper
+    │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
     │   ├── database/                # AppDatabase, Entities, DAOs
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
@@ -60,3 +60,12 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
 6. **Online Text lossless:** Bila teks tidak diubah, kirim `ParsedEditForm.rawOnlineTextHtml` apa adanya, jangan HTML hasil sanitasi.
 7. **Git Safety:** Dilarang keras menjalankan `git add`, `git commit`, atau `git push` otomatis tanpa perintah eksplisit pengguna.
 8. **Dunia visual "Aplikasi Hangat" (`DESIGN.md`):** dasar krem `#FBF7F2`/`#16120E`, kartu 24dp tanpa garis tepi dengan `warmShadow`, biru `#3D5AFE` hanya untuk elemen yang bisa ditekan, warna MK hanya di titik/monogram, font Nunito (`res/font/nunito.ttf`, OFL). Hormati `LocalReducedMotion` untuk setiap animasi baru, pakai `rememberHaptics()` untuk umpan balik, dan jangan tambah label kicker di atas judul.
+9. **Pengerasan keamanan:**
+   - ID Moodle (cmid/courseId) wajib numerik (`MoodleUrlSecurity.requireMoodleId`). Deep link `polinema://assign/<cmid>` bisa dipicu dari web mana pun.
+   - Unduhan masuk ke `cache/downloads/<hash-url>/<nama>` (`DownloadPaths`), maksimal 200 MB, ditulis lewat `.part`.
+   - Logout menghapus `downloads/` dan `inline_images/` serta semua notifikasi.
+   - Backup dan pemindahan antar-perangkat dimatikan (`data_extraction_rules.xml`).
+   - Log berisi isi halaman hanya aktif di build debug (`BuildConfig.DEBUG`).
+   - Updater menolak APK yang sertifikat penandatangannya berbeda dari aplikasi terpasang.
+   - Build rilis memakai R8 (`proguard-rules.pro`).
+   - Aksi GitHub dikunci ke SHA commit.

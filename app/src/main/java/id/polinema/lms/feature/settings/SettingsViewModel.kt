@@ -1,5 +1,6 @@
 package id.polinema.lms.feature.settings
 
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
@@ -12,6 +13,7 @@ import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.notification.NewTaskWorker
 import id.polinema.lms.core.update.AppUpdater
+import id.polinema.lms.core.security.LocalFileWiper
 import id.polinema.lms.core.security.SessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +56,9 @@ class SettingsViewModel(
             container.deadlineScheduler.cancelAll()
             container.cookieJar.clear()
             container.moodleChatScraper.clearCache()
+            container.imageLoader.clearMemory()
+            LocalFileWiper.wipeAccountFiles(appContext.cacheDir)
+            NotificationManagerCompat.from(appContext).cancelAll()
         },
     )
 

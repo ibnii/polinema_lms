@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import id.polinema.lms.core.scraper.MoodleUrlSecurity
 import id.polinema.lms.core.ui.theme.PolinemaLmsTheme
 import id.polinema.lms.feature.navigation.PolinemaNavHost
 
@@ -53,7 +54,8 @@ class MainActivity : ComponentActivity() {
     private fun extractAssignCmid(intent: Intent?): String? {
         val data = intent?.data ?: return null
         if (data.scheme == "polinema" && data.host == "assign") {
-            return data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+            // Deep link bisa dipicu halaman web mana pun: hanya terima cmid numerik.
+            return data.pathSegments.firstOrNull()?.takeIf(MoodleUrlSecurity::isValidMoodleId)
         }
         return null
     }

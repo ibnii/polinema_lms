@@ -74,4 +74,15 @@ class AppUpdaterTest {
         assertEquals(a, AppUpdater.parseSha256(sums, "PolinemaLMS-v1.2.0.apk"))
         assertNull(AppUpdater.parseSha256(sums, "lain.apk"))
     }
+
+    @Test
+    fun signerCheckRequiresSharedCertificate() {
+        assertTrue(AppUpdater.signersMatch(setOf("aa"), setOf("aa")))
+        // Rotasi kunci: riwayat APK baru memuat sertifikat lama + baru.
+        assertTrue(AppUpdater.signersMatch(setOf("aa"), setOf("aa", "bb")))
+        assertFalse(AppUpdater.signersMatch(setOf("aa"), setOf("bb")))
+        assertFalse(AppUpdater.signersMatch(setOf("aa"), null))
+        assertFalse(AppUpdater.signersMatch(null, setOf("aa")))
+        assertFalse(AppUpdater.signersMatch(emptySet(), emptySet()))
+    }
 }

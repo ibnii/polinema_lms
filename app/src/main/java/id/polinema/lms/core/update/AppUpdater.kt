@@ -3,6 +3,7 @@ package id.polinema.lms.core.update
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -48,6 +49,7 @@ class AppUpdater(
     private val context: Context,
     private val client: OkHttpClient = defaultClient(),
     private val latestReleaseUrl: String = LATEST_RELEASE_API,
+    private val signerDigests: (apkPath: String?) -> Set<String>? = { path -> readSignerDigests(context, path) },
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -130,7 +132,22 @@ class AppUpdater(
             }
         }
         if (!partial.renameTo(target)) throw IOException("Gagal menyimpan file pembaruan.")
+        if (!isDebugBuild) requireSameSigner(target)
         target
+    }
+
+    /**
+     * Lapisan tambahan di atas checksum: APK harus ditandatangani kunci yang sama dengan aplikasi
+     * terpasang. Checksum hanya membuktikan file utuh; kunci rilis tidak ada di GitHub, jadi rilis
+     * palsu (mis. akun GitHub dibobol) ditolak di sini dengan pesan jelas sebelum installer dibuka.
+     */
+    private fun requireSameSigner(apk: File) {
+        val installed = signerDigests(null)
+        val downloaded = signerDigests(apk.path)
+        if (!signersMatch(installed, downloaded)) {
+            apk.delete()
+            throw IOException("Tanda tangan file pembaruan tidak cocok dengan aplikasi terpasang. Pemasangan dibatalkan.")
+        }
     }
 
     /** Android 8+: izin "Instal aplikasi tidak dikenal" khusus untuk aplikasi ini. */
@@ -180,6 +197,42 @@ class AppUpdater(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+
+        /**
+         * Cocok bila keduanya terbaca dan berbagi sertifikat penandatangan. Irisan (bukan kesamaan)
+         * supaya rotasi kunci APK v3 (riwayat sertifikat bertambah) tetap lolos.
+         */
+        fun signersMatch(installed: Set<String>?, downloaded: Set<String>?): Boolean =
+            !installed.isNullOrEmpty() && !downloaded.isNullOrEmpty() && installed.any { it in downloaded }
+
+        /**
+         * SHA-256 sertifikat penandatangan aplikasi terpasang ([apkPath] null) atau file APK.
+         * @return null bila tidak bisa dibaca.
+         */
+        @Suppress("DEPRECATION")
+        fun readSignerDigests(context: Context, apkPath: String?): Set<String>? = runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val info = if (apkPath == null) {
+                pm.getPackageInfo(context.packageName, flags)
+            } else {
+                pm.getPackageArchiveInfo(apkPath, flags)
+            } ?: return@runCatching null
+            if (apkPath != null && info.packageName != context.packageName) return@runCatching null
+            val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signing = info.signingInfo ?: return@runCatching null
+                if (signing.hasMultipleSigners()) signing.apkContentsSigners else signing.signingCertificateHistory
+            } else {
+                info.signatures
+            } ?: return@runCatching null
+            sigs.mapTo(HashSet()) { sig ->
+                MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }
+        }.getOrNull()
 
         fun isTrustedUrl(url: String): Boolean {
             val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false

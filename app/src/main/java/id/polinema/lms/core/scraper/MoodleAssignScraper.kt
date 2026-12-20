@@ -40,7 +40,7 @@ class MoodleAssignScraper(
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
     suspend fun fetchAssignmentDetail(cmid: String): AssignmentDetail {
-        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
+        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
         val canOpenEdit = viewHtml.contains("action=editsubmission")
         val editHtml = if (canOpenEdit) {

@@ -82,7 +82,7 @@ class MoodleSubmitScraper(
         removeFileNames: List<String>,
         onProgress: (UploadProgress) -> Unit,
     ): AssignmentDetail {
-        val editUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid&action=editsubmission"
+        val editUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}&action=editsubmission"
         val editRes = coordinator.fetchMoodleResponse(editUrl)
         val form = MoodleAssignScraper.parseEditSubmissionForm(editRes.body, moodleBaseUrl)
 
@@ -219,7 +219,7 @@ class MoodleSubmitScraper(
     }
 
     suspend fun submitFinal(cmid: String, acceptStatement: Boolean): SubmitFinalResult {
-        val confirmUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid&action=submit"
+        val confirmUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}&action=submit"
         val confirmRes = coordinator.fetchMoodleResponse(confirmUrl)
         val doc = Jsoup.parse(confirmRes.body)
         val form = doc.selectFirst("form.mform")

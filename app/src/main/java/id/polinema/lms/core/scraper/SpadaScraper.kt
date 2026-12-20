@@ -1,5 +1,6 @@
 package id.polinema.lms.core.scraper
 
+import id.polinema.lms.BuildConfig
 import android.util.Log
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.domain.DateUtils
@@ -127,6 +128,8 @@ class SpadaScraper(
     }
 
     private fun logUnexpectedSpadaHome(attempt: String, res: HttpResponseData) {
+        // Cuplikan halaman bisa memuat nama/NIM: hanya dicatat di build debug.
+        if (!BuildConfig.DEBUG) return
         val title = extractPageTitle(res.body) ?: "-"
         // Cuplikan body (token panjang disamarkan) membantu diagnosis bila SPADA mengubah strukturnya.
         val snippet = res.body.take(160)

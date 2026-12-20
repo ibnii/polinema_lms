@@ -176,7 +176,11 @@ class PolinemaHttpClient(
         return client.newCall(reqBuilder.build()).awaitData()
     }
 
-    suspend fun downloadToFile(url: String, targetFile: File): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun downloadToFile(
+        url: String,
+        targetFile: File,
+        maxBytes: Long = MAX_DOWNLOAD_BYTES,
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             targetFile.parentFile?.mkdirs()
             val req = Request.Builder()
@@ -184,27 +188,50 @@ class PolinemaHttpClient(
                 .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
-            client.newCall(req).execute().use { res ->
-                if (res.request.url.toString().contains("/login/index.php", ignoreCase = true) || res.code == 401) {
-                    throw SessionExpiredException()
-                }
-                if (!res.isSuccessful) error("Gagal mengunduh berkas (HTTP ${res.code})")
-                val contentType = res.header("Content-Type").orEmpty()
-                if (contentType.contains("text/html", ignoreCase = true)) {
-                    val html = res.body?.string().orEmpty()
-                    if (html.contains("/login/index.php", ignoreCase = true)) {
+            // Tulis ke berkas sementara dulu: unduhan yang terputus tidak meninggalkan berkas
+            // setengah jadi yang nanti dianggap cache valid.
+            val partial = File(targetFile.path + ".part")
+            try {
+                client.newCall(req).execute().use { res ->
+                    if (res.request.url.toString().contains("/login/index.php", ignoreCase = true) || res.code == 401) {
                         throw SessionExpiredException()
                     }
-                    error("Server mengembalikan halaman HTML, bukan berkas.")
+                    if (!res.isSuccessful) error("Gagal mengunduh berkas (HTTP ${res.code})")
+                    val contentType = res.header("Content-Type").orEmpty()
+                    if (contentType.contains("text/html", ignoreCase = true)) {
+                        val html = res.body?.string().orEmpty()
+                        if (html.contains("/login/index.php", ignoreCase = true)) {
+                            throw SessionExpiredException()
+                        }
+                        error("Server mengembalikan halaman HTML, bukan berkas.")
+                    }
+                    val body = res.body ?: error("Respon unduhan kosong")
+                    if (body.contentLength() > maxBytes) error(tooLargeMessage(maxBytes))
+                    partial.outputStream().use { out ->
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > maxBytes) error(tooLargeMessage(maxBytes))
+                                out.write(buffer, 0, read)
+                            }
+                        }
+                    }
                 }
-                val body = res.body ?: error("Respon unduhan kosong")
-                targetFile.outputStream().use { out ->
-                    body.byteStream().copyTo(out)
-                }
+                targetFile.delete()
+                if (!partial.renameTo(targetFile)) error("Gagal menyimpan berkas unduhan.")
+            } finally {
+                partial.delete()
             }
             targetFile
         }
     }
+
+    private fun tooLargeMessage(maxBytes: Long) =
+        "Berkas terlalu besar (lebih dari ${maxBytes / (1024 * 1024)} MB). Buka lewat Moodle di browser."
 
     private suspend fun Call.awaitData(): HttpResponseData = suspendCancellableCoroutine { cont ->
         // Pembatalan coroutine ikut membatalkan request OkHttp (socket ditutup, retry berhenti).
@@ -234,6 +261,9 @@ class PolinemaHttpClient(
     }
 
     companion object {
+        /** Batas satu unduhan agar penyimpanan HP tidak penuh oleh berkas tak terduga. */
+        const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
+
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     }
