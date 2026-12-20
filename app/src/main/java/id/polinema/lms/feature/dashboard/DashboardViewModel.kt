@@ -6,6 +6,7 @@ import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.DateUtils
+import id.polinema.lms.core.domain.HiddenTasks
 import id.polinema.lms.core.domain.TaskSyncEngine
 import id.polinema.lms.core.model.TaskStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,14 @@ data class DashboardMetrics(
     val activeTasks: List<TaskEntity>,
     val completedTasks: List<TaskEntity>,
     val initialSeedAtMs: Long?,
+    /** Tugas belum final dengan deadline terdekat yang masih di depan. */
+    val nextUp: TaskEntity? = null,
+    /** Tugas mendatang setelah [nextUp], urut deadline. */
+    val upcoming: List<TaskEntity> = emptyList(),
+    /** Tugas belum final yang deadline-nya sudah lewat (tidak termasuk yang disembunyikan). */
+    val overdue: List<TaskEntity> = emptyList(),
+    val draftCount: Int = 0,
+    val waitingCount: Int = 0,
 )
 
 object DashboardMetricsCalculator {
@@ -41,14 +50,22 @@ object DashboardMetricsCalculator {
         manualWeek: Int?,
         initialSeedAtMs: Long? = null,
         nowMs: Long = System.currentTimeMillis(),
+        hiddenCmids: Set<String> = emptySet(),
     ): DashboardMetrics {
-        val valid = tasks.filter { !it.isWrongClass }
+        val valid = tasks.filter { !it.isWrongClass && it.cmid !in hiddenCmids }
         val active = valid.filter { it.status != TaskStatus.SUBMITTED }
         val completed = valid.filter { it.status == TaskStatus.SUBMITTED }
         val dueTodayOrOverdue = active.count { DateUtils.isDueTodayOrOverdue(it.deadlineEpochMs, nowMs) }
         val recentNew = active.count { isNewlyDetected(it, initialSeedAtMs, nowMs) }
         val week = manualWeek?.coerceIn(1, 16)
             ?: DateUtils.inferCurrentWeek(valid.map { it.meetingTitle })
+
+        val future = active
+            .filter { (it.deadlineEpochMs ?: Long.MAX_VALUE) > nowMs }
+            .sortedBy { it.deadlineEpochMs ?: Long.MAX_VALUE }
+        val overdue = active
+            .filter { (it.deadlineEpochMs ?: Long.MAX_VALUE) <= nowMs }
+            .sortedByDescending { it.deadlineEpochMs }
 
         return DashboardMetrics(
             currentWeek = week,
@@ -57,6 +74,11 @@ object DashboardMetricsCalculator {
             activeTasks = active.take(8),
             completedTasks = completed.take(4),
             initialSeedAtMs = initialSeedAtMs,
+            nextUp = future.firstOrNull(),
+            upcoming = future.drop(1).take(6),
+            overdue = overdue,
+            draftCount = active.count { it.status == TaskStatus.DRAFT },
+            waitingCount = future.size,
         )
     }
 }
@@ -74,6 +96,19 @@ data class DashboardUiState(
     val pinnedCourses: List<CourseEntity> = emptyList(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    val nextUp: TaskEntity? = null,
+    val upcoming: List<TaskEntity> = emptyList(),
+    val overdue: List<TaskEntity> = emptyList(),
+    val draftCount: Int = 0,
+    val waitingCount: Int = 0,
+    val hasLoaded: Boolean = false,
+)
+
+private data class MetaSnapshot(
+    val lastSync: String?,
+    val manualWeek: String?,
+    val seedAt: String?,
+    val hidden: Set<String>,
 )
 
 class DashboardViewModel(
@@ -87,7 +122,8 @@ class DashboardViewModel(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_MANUAL_WEEK),
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
-    ) { lastSync, manualWeek, seedAt -> Triple(lastSync, manualWeek, seedAt) }
+        container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
+    ) { lastSync, manualWeek, seedAt, hidden -> MetaSnapshot(lastSync, manualWeek, seedAt, HiddenTasks.parse(hidden)) }
 
     val state: StateFlow<DashboardUiState> = combine(
         container.database.taskDao().observeTasks(),
@@ -98,14 +134,15 @@ class DashboardViewModel(
     ) { tasks, courses, meta, isSyncing, err ->
         val user = container.sessionStore.load()?.user
         val now = System.currentTimeMillis()
-        val seedAtMs = meta.third?.toLongOrNull()
+        val seedAtMs = meta.seedAt?.toLongOrNull()
         val metrics = DashboardMetricsCalculator.compute(
             tasks = tasks,
-            manualWeek = meta.second?.toIntOrNull(),
+            manualWeek = meta.manualWeek?.toIntOrNull(),
             initialSeedAtMs = seedAtMs,
             nowMs = now,
+            hiddenCmids = meta.hidden,
         )
-        val lastSyncMs = meta.first?.toLongOrNull()
+        val lastSyncMs = meta.lastSync?.toLongOrNull()
 
         DashboardUiState(
             classCode = user?.classCode ?: "Polinema",
@@ -120,6 +157,12 @@ class DashboardViewModel(
             pinnedCourses = courses.filter { it.isPinned },
             isRefreshing = isSyncing,
             errorMessage = err,
+            nextUp = metrics.nextUp,
+            upcoming = metrics.upcoming,
+            overdue = metrics.overdue,
+            draftCount = metrics.draftCount,
+            waitingCount = metrics.waitingCount,
+            hasLoaded = true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
@@ -169,5 +212,15 @@ class DashboardViewModel(
         }
         refreshJob = job
         job.start()
+    }
+
+    fun setHidden(cmid: String, hidden: Boolean) {
+        viewModelScope.launch { HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden) }
+    }
+
+    fun moodleUrlFor(task: TaskEntity): String = container.spadaScraper.resolveGatewaySsoUrl(task.url)
+
+    fun dismissError() {
+        errorMsg.value = null
     }
 }
