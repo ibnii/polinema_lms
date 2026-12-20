@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tanda PolinemaLMS: huruf P yang mangkuknya adalah cincin hitung mundur yang terbuka,
+  dengan titik amber "sekarang" di pusat cincin. Seluruh tanda berada di zona aman 66dp.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- batang P -->
+    <path
+        android:pathData="M42,36 L42,74"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9"
+        android:strokeLineCap="round" />
+    <!-- mangkuk P = cincin hitung mundur yang terbuka di dekat batang -->
+    <path
+        android:pathData="M42,34 L55,34 A13,13 0 1,1 55,60"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- titik "sekarang" -->
+    <path
+        android:fillColor="#FFC24D"
+        android:pathData="M55,47m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+</vector>
