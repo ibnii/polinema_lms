@@ -1,0 +1,83 @@
+package id.polinema.lms.core.database
+
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import id.polinema.lms.core.model.TaskStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class AppDatabaseTest {
+
+    private lateinit var db: AppDatabase
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun upsertPreservesFirstSeenAtAndUpdatesVerification() = runTest {
+        val initial = TaskEntity(
+            cmid = "101",
+            courseId = "10",
+            courseTitle = "Pemrograman Mobile",
+            meetingTitle = "Pertemuan 12",
+            title = "Jobsheet 12",
+            deadlineRaw = "20 Desember 2026 23:59",
+            deadlineEpochMs = 1_797_785_940_000L,
+            status = TaskStatus.PENDING,
+            submissionInfo = null,
+            url = "https://lmsslc.polinema.ac.id/mod/assign/view.php?id=101",
+            isWrongClass = false,
+            verified = false,
+            firstSeenAt = 5_000L,
+            lastSyncedAt = 5_000L,
+        )
+        db.taskDao().upsertPreservingFirstSeen(listOf(initial))
+
+        val reSynced = initial.copy(firstSeenAt = 9_999L, lastSyncedAt = 10_000L)
+        db.taskDao().upsertPreservingFirstSeen(listOf(reSynced))
+        db.taskDao().updateVerification("101", TaskStatus.DRAFT, "draft.pdf", isWrongClass = false, verified = true)
+
+        val stored = db.taskDao().getAllOnce().single()
+        assertEquals(5_000L, stored.firstSeenAt)
+        assertEquals(TaskStatus.DRAFT, stored.status)
+        assertEquals("draft.pdf", stored.submissionInfo)
+        assertTrue(stored.verified)
+    }
+
+    @Test
+    fun togglesCoursePinAndTracksSentNotificationKeys() = runTest {
+        db.courseDao().upsertCourses(
+            listOf(CourseEntity("10", "Mobile", "Mobile", "TI 2G", "blue", isPinned = false, updatedAt = 1L)),
+        )
+        db.courseDao().setPinned("10", true)
+        val courses = db.courseDao().observeCourses().first()
+        assertTrue(courses.single().isPinned)
+
+        assertFalse(db.notificationLogDao().hasSent("new_101"))
+        db.notificationLogDao().markSent(NotificationLogEntity("new_101", "101", "NEW_TASK", 100L))
+        assertTrue(db.notificationLogDao().hasSent("new_101"))
+    }
+}

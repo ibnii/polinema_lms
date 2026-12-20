@@ -1,0 +1,363 @@
+package id.polinema.lms.feature.courses
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import id.polinema.lms.core.model.ActivityType
+import id.polinema.lms.core.model.CourseActivity
+import id.polinema.lms.core.scraper.MoodleUrlSecurity
+import id.polinema.lms.PolinemaLmsApp
+import id.polinema.lms.core.ui.components.RichHtmlView
+import id.polinema.lms.core.viewer.ViewerTarget
+import id.polinema.lms.core.ui.components.StatusBadgeRaw
+import id.polinema.lms.core.ui.theme.PolinemaTheme
+
+@Composable
+fun CourseDetailScreen(
+    courseId: String,
+    viewModel: CoursesViewModel,
+    onBack: () -> Unit,
+    onOpenAssignment: (String) -> Unit,
+    onOpenViewer: (ViewerTarget) -> Unit = {},
+) {
+    val state by viewModel.detailState.collectAsState()
+    val colors = PolinemaTheme.colors
+    val context = LocalContext.current
+    val imageLoader = remember { (context.applicationContext as? PolinemaLmsApp)?.container?.imageLoader }
+    LaunchedEffect(state.viewerTarget) {
+        state.viewerTarget?.let {
+            onOpenViewer(it)
+            viewModel.consumeViewerTarget()
+        }
+    }
+
+    LaunchedEffect(courseId) {
+        viewModel.loadCourseDetail(courseId)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.ground),
+    ) {
+        Surface(color = colors.surfaceCard) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali")
+                    }
+                    Text(
+                        text = state.courseTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = state.tasksOnly,
+                        onClick = viewModel::toggleTasksOnly,
+                        label = { Text("Tugas saja") },
+                    )
+                    TextButton(onClick = viewModel::expandOrCollapseAll) {
+                        val allOpen = state.expandedIds.size == state.meetings.size && state.meetings.isNotEmpty()
+                        Text(if (allOpen) "Tutup Semua" else "Buka Semua")
+                    }
+                }
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+
+        if (state.isLoading || state.statusMessage != null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
+            state.statusMessage?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (state.errorMessage != null) {
+                item {
+                    Surface(shape = RoundedCornerShape(10.dp), color = colors.dangerBg) {
+                        Text(
+                            text = state.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.dangerFg,
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        )
+                    }
+                }
+            }
+
+            items(state.meetings, key = { it.id }) { meeting ->
+                val filteredActivities = if (state.tasksOnly) {
+                    meeting.activities.filter { it.type == ActivityType.ASSIGN }
+                } else {
+                    meeting.activities
+                }
+                if (state.tasksOnly && filteredActivities.isEmpty()) return@items
+
+                val isExpanded = state.expandedIds.contains(meeting.id)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.surfaceCard,
+                    border = BorderStroke(1.dp, colors.hairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .clickable { viewModel.toggleMeeting(meeting.id) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = meeting.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary,
+                                )
+                                if (!meeting.topic.isNullOrBlank()) {
+                                    Text(
+                                        text = meeting.topic,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (isExpanded) "Tutup pertemuan" else "Buka pertemuan",
+                                tint = colors.textSecondary,
+                            )
+                        }
+
+                        if (isExpanded) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.surfaceSubtle)
+                            if (filteredActivities.isEmpty()) {
+                                Text(
+                                    text = "Belum ada materi atau aktivitas di pertemuan ini.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            } else {
+                                filteredActivities.forEachIndexed { idx, activity ->
+                                    ActivityItemRow(
+                                        activity = activity,
+                                        onClick = {
+                                            when (activity.type) {
+                                                ActivityType.ASSIGN -> activity.cmid?.let(onOpenAssignment)
+                                                ActivityType.PAGE -> activity.cmid?.let(viewModel::openPage)
+                                                ActivityType.FOLDER -> activity.cmid?.let(viewModel::openFolder)
+                                                ActivityType.RESOURCE -> {
+                                                    if (activity.url.isNotBlank()) {
+                                                        viewModel.downloadAndOpenFile(context, activity.title, activity.url)
+                                                    }
+                                                }
+                                                else -> {
+                                                    if (activity.url.isNotBlank()) {
+                                                        val target = viewModel.ssoUrlFor(activity.url)
+                                                        runCatching {
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                                                        }.onFailure {
+                                                            viewModel.showStatus("Tidak ada browser untuk membuka tautan Moodle.")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                    if (idx < filteredActivities.lastIndex) {
+                                        HorizontalDivider(thickness = 1.dp, color = colors.surfaceSubtle)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    state.pagePreview?.let { page ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPreview,
+            title = { Text(page.title) },
+            text = {
+                if (page.contentHtml.isBlank()) {
+                    Text("Halaman kosong.")
+                } else {
+                    RichHtmlView(
+                        html = page.contentHtml,
+                        imageLoader = imageLoader,
+                        onOpenLink = { url ->
+                            val target = if (MoodleUrlSecurity.safeResolveMoodleUrl(url).isNotBlank()) viewModel.ssoUrlFor(url) else url
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                        },
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissPreview) { Text("Tutup") }
+            },
+        )
+    }
+
+    state.folderPreview?.let { folder ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPreview,
+            title = { Text(folder.title) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    if (folder.files.isEmpty()) {
+                        Text("Folder ini kosong.")
+                    } else {
+                        folder.files.forEach { file ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.surfaceSubtle,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable {
+                                        viewModel.downloadAndOpenFile(context, file.name, file.url)
+                                    },
+                            ) {
+                                Text(
+                                    text = file.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.primaryBlue,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissPreview) { Text("Tutup") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ActivityItemRow(
+    activity: CourseActivity,
+    onClick: () -> Unit,
+) {
+    val colors = PolinemaTheme.colors
+    val badgeLabel = when (activity.type) {
+        ActivityType.ASSIGN -> "TUGAS"
+        ActivityType.RESOURCE -> "FILE"
+        ActivityType.PAGE -> "HALAMAN"
+        ActivityType.FOLDER -> "FOLDER"
+        ActivityType.URL -> "TAUTAN"
+        ActivityType.QUIZ -> "UJIAN (SSO)"
+        ActivityType.FORUM -> "FORUM"
+        ActivityType.OTHER -> "INFO"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(enabled = !activity.isRestricted, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        StatusBadgeRaw(
+            text = badgeLabel,
+            bg = if (activity.type == ActivityType.ASSIGN) colors.primarySoftBg else colors.surfaceSubtle,
+            fg = if (activity.type == ActivityType.ASSIGN) colors.primarySoftFg else colors.textSecondary,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = activity.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (activity.isRestricted) colors.textSecondary else colors.textPrimary,
+            )
+            if (!activity.restrictionText.isNullOrBlank()) {
+                Text(
+                    text = activity.restrictionText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.draftAmberFg,
+                )
+            }
+        }
+    }
+}

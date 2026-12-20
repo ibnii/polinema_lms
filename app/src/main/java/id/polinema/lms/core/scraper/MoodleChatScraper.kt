@@ -1,0 +1,245 @@
+package id.polinema.lms.core.scraper
+
+import id.polinema.lms.core.model.ChatConversation
+import id.polinema.lms.core.model.ChatConversationType
+import id.polinema.lms.core.model.ChatMember
+import id.polinema.lms.core.model.ChatMessage
+import id.polinema.lms.core.network.SessionCoordinator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import org.jsoup.Jsoup
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+data class ChatConversationsResult(
+    val currentUserId: Long,
+    val conversations: List<ChatConversation>,
+)
+
+data class ChatMessagesResult(
+    val currentUserId: Long,
+    val messages: List<ChatMessage>,
+)
+
+class MoodleChatScraper(
+    private val coordinator: SessionCoordinator,
+    private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
+) {
+    private data class AjaxContext(val sesskey: String, val userId: Long)
+    private var cachedCtx: AjaxContext? = null
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun clearCache() {
+        cachedCtx = null
+    }
+
+    private suspend fun resolveContext(forceRefresh: Boolean = false): AjaxContext {
+        if (!forceRefresh) cachedCtx?.let { return it }
+        val html = coordinator.fetchMoodleHtml("${moodleBaseUrl}my/")
+        val sesskey = Regex(""""sesskey"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1).orEmpty()
+        val userId = extractUserId(html)
+        if (sesskey.isBlank() || userId <= 0L) {
+            throw IllegalStateException("Gagal membaca sesi pesan Moodle.")
+        }
+        return AjaxContext(sesskey, userId).also { cachedCtx = it }
+    }
+
+    private suspend fun callAjax(
+        methodName: String,
+        buildArgs: (Long) -> JsonObject,
+        allowRetry: Boolean = true,
+    ): Pair<Long, JsonObject> {
+        val ctx = resolveContext(!allowRetry)
+        val url = "${moodleBaseUrl}lib/ajax/service.php?sesskey=${
+            URLEncoder.encode(ctx.sesskey, StandardCharsets.UTF_8.name())
+        }&info=${URLEncoder.encode(methodName, StandardCharsets.UTF_8.name())}"
+
+        val payload = buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("index", 0)
+                    put("methodname", methodName)
+                    put("args", buildArgs(ctx.userId))
+                },
+            )
+        }.toString()
+
+        val res = coordinator.postMoodleJson(
+            url = url,
+            jsonBody = payload,
+            headers = mapOf("Referer" to "${moodleBaseUrl}my/"),
+        )
+        if (!res.isSuccessful) error("Moodle AJAX HTTP ${res.code}")
+
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrElse {
+            if (allowRetry) {
+                cachedCtx = null
+                coordinator.refreshSpadaAndMoodle()
+                return callAjax(methodName, buildArgs, allowRetry = false)
+            }
+            error("Respons AJAX Moodle tidak valid ($methodName)")
+        }
+
+        val first = arr.firstOrNull()?.jsonObject ?: error("Respons AJAX Moodle kosong")
+        val hasErr = first["error"]?.jsonPrimitive?.booleanOrNull == true
+        if (hasErr) {
+            val exc = first["exception"]?.jsonObject
+            val code = exc?.get("errorcode")?.jsonPrimitive?.content.orEmpty()
+            if (allowRetry && (code == "invalidsesskey" || code == "servicerequireslogin")) {
+                cachedCtx = null
+                coordinator.refreshSpadaAndMoodle()
+                return callAjax(methodName, buildArgs, allowRetry = false)
+            }
+            error(exc?.get("message")?.jsonPrimitive?.content ?: "Moodle AJAX error ($methodName)")
+        }
+        val dataEl = first["data"]
+        val obj = when (dataEl) {
+            is JsonObject -> dataEl
+            is JsonArray -> buildJsonObject { put("items", dataEl) }
+            else -> buildJsonObject {}
+        }
+        return ctx.userId to obj
+    }
+
+    suspend fun fetchConversations(): ChatConversationsResult {
+        val (userId, data) = callAjax("core_message_get_conversations", { uid ->
+            buildJsonObject {
+                put("userid", uid)
+                put("limitfrom", 0)
+                put("limitnum", 40)
+                put("type", JsonPrimitive(null as String?))
+                put("favourites", JsonPrimitive(null as String?))
+                put("mergeself", true)
+            }
+        })
+
+        val list = (data["conversations"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val typeNum = obj["type"]?.jsonPrimitive?.intOrNull ?: 1
+            val type = when (typeNum) {
+                2 -> ChatConversationType.GROUP
+                3 -> ChatConversationType.SELF
+                else -> ChatConversationType.PRIVATE
+            }
+            val members = (obj["members"] as? JsonArray).orEmpty().mapNotNull { mEl ->
+                val mObj = mEl as? JsonObject ?: return@mapNotNull null
+                val mId = mObj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                ChatMember(
+                    id = mId,
+                    fullname = mObj["fullname"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "Pengguna" },
+                    isOnline = mObj["isonline"]?.jsonPrimitive?.booleanOrNull ?: false,
+                )
+            }
+            val other = members.firstOrNull { it.id != userId } ?: members.firstOrNull()
+            val name = obj["name"]?.jsonPrimitive?.content?.trim()?.takeIf(String::isNotBlank)
+                ?: if (type == ChatConversationType.SELF) "Catatan Pribadi" else other?.fullname ?: "Percakapan #$id"
+
+            val rawLast = (obj["messages"] as? JsonArray)?.firstOrNull() as? JsonObject
+            val lastMessage = rawLast?.let { m ->
+                val rawText = m["text"]?.jsonPrimitive?.content.orEmpty()
+                ChatMessage(
+                    id = m["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    userIdFrom = m["useridfrom"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    textHtml = MoodleUrlSecurity.sanitizeHtml(rawText),
+                    textPlain = MoodleUrlSecurity.htmlToReadableText(rawText),
+                    timeCreated = m["timecreated"]?.jsonPrimitive?.longOrNull ?: 0L,
+                )
+            }
+
+            ChatConversation(
+                id = id,
+                name = name,
+                type = type,
+                unreadCount = obj["unreadcount"]?.jsonPrimitive?.intOrNull ?: 0,
+                isMuted = obj["ismuted"]?.jsonPrimitive?.booleanOrNull ?: false,
+                members = members,
+                lastMessage = lastMessage,
+            )
+        }
+        return ChatConversationsResult(userId, list)
+    }
+
+    suspend fun fetchMessages(convId: Long): ChatMessagesResult {
+        val (userId, data) = callAjax("core_message_get_conversation_messages", { uid ->
+            buildJsonObject {
+                put("currentuserid", uid)
+                put("convid", convId)
+                put("limitfrom", 0)
+                put("limitnum", 50)
+                put("newest", true)
+            }
+        })
+        val msgs = (data["messages"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val m = el as? JsonObject ?: return@mapNotNull null
+            val rawText = m["text"]?.jsonPrimitive?.content.orEmpty()
+            ChatMessage(
+                id = m["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                userIdFrom = m["useridfrom"]?.jsonPrimitive?.longOrNull ?: 0L,
+                textHtml = MoodleUrlSecurity.sanitizeHtml(rawText),
+                textPlain = MoodleUrlSecurity.htmlToReadableText(rawText),
+                timeCreated = m["timecreated"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }.sortedWith(compareBy<ChatMessage>({ it.timeCreated }, { it.id }))
+        return ChatMessagesResult(userId, msgs)
+    }
+
+    suspend fun sendMessage(convId: Long, text: String): ChatMessage {
+        val trimmed = text.trim()
+        require(trimmed.isNotEmpty()) { "Pesan tidak boleh kosong." }
+        val (userId, data) = callAjax("core_message_send_messages_to_conversation", {
+            buildJsonObject {
+                put("conversationid", convId)
+                put(
+                    "messages",
+                    buildJsonArray {
+                        add(buildJsonObject { put("text", trimmed); put("textformat", 2) })
+                    },
+                )
+            }
+        })
+        val sent = (data["items"] as? JsonArray)?.firstOrNull() as? JsonObject
+        val raw = sent?.get("text")?.jsonPrimitive?.content ?: trimmed
+        return ChatMessage(
+            id = sent?.get("id")?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+            userIdFrom = sent?.get("useridfrom")?.jsonPrimitive?.longOrNull ?: userId,
+            textHtml = MoodleUrlSecurity.sanitizeHtml(raw),
+            textPlain = MoodleUrlSecurity.htmlToReadableText(raw),
+            timeCreated = sent?.get("timecreated")?.jsonPrimitive?.longOrNull ?: (System.currentTimeMillis() / 1000L),
+        )
+    }
+
+    suspend fun markAsRead(convId: Long) {
+        callAjax("core_message_mark_all_conversation_messages_as_read", { uid ->
+            buildJsonObject {
+                put("userid", uid)
+                put("conversationid", convId)
+            }
+        })
+    }
+
+    companion object {
+        private fun extractUserId(html: String): Long {
+            val doc = Jsoup.parse(html)
+            val candidates = listOfNotNull(
+                doc.selectFirst("#nav-notification-popover-container")?.attr("data-userid"),
+                doc.selectFirst("[data-userid]")?.attr("data-userid"),
+                doc.selectFirst(".usermenu a[href*=user/profile.php?id=]")?.attr("href")
+                    ?.let { Regex("""[?&]id=(\d+)""").find(it)?.groupValues?.getOrNull(1) },
+                Regex("""data-userid="(\d+)"""").find(html)?.groupValues?.getOrNull(1),
+            )
+            return candidates.firstNotNullOfOrNull { it.toLongOrNull()?.takeIf { id -> id > 0L } } ?: 0L
+        }
+    }
+}

@@ -1,0 +1,61 @@
+package id.polinema.lms.core.database
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import id.polinema.lms.core.model.TaskStatus
+
+@Entity(tableName = "courses")
+data class CourseEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val rawTitle: String,
+    val classCode: String?,
+    val colorToken: String,
+    val isPinned: Boolean,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "tasks")
+data class TaskEntity(
+    @PrimaryKey val cmid: String,
+    val courseId: String?,
+    val courseTitle: String,
+    val meetingTitle: String,
+    val title: String,
+    val deadlineRaw: String,
+    val deadlineEpochMs: Long?,
+    val status: TaskStatus,
+    val submissionInfo: String?,
+    val url: String,
+    val isWrongClass: Boolean,
+    val verified: Boolean,
+    val firstSeenAt: Long,
+    val lastSyncedAt: Long,
+)
+
+@Entity(tableName = "meetings")
+data class MeetingEntity(
+    @PrimaryKey val id: String,
+    val courseId: String,
+    val index: Int,
+    val title: String,
+    val topic: String?,
+    val summaryHtml: String,
+    val activitiesJson: String,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "notification_logs")
+data class NotificationLogEntity(
+    @PrimaryKey val key: String,
+    val cmid: String,
+    val type: String,
+    val sentAt: Long,
+)
+
+@Entity(tableName = "sync_meta")
+data class SyncMetaEntity(
+    @PrimaryKey val key: String,
+    val value: String,
+    val updatedAt: Long,
+)

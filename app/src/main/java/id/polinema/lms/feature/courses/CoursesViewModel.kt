@@ -1,0 +1,219 @@
+package id.polinema.lms.feature.courses
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import id.polinema.lms.AppContainer
+import id.polinema.lms.core.database.CourseEntity
+import id.polinema.lms.core.database.MeetingEntity
+import id.polinema.lms.core.model.CourseActivity
+import id.polinema.lms.core.model.CourseDetail
+import id.polinema.lms.core.model.CourseMeeting
+import id.polinema.lms.core.model.FolderModuleData
+import id.polinema.lms.core.model.PageModuleData
+import id.polinema.lms.core.viewer.FileViewerKind
+import id.polinema.lms.core.viewer.ViewerTarget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+object CourseMeetingMapper {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun fromEntities(entities: List<MeetingEntity>): List<CourseMeeting> {
+        return entities.map { entity ->
+            val activities = runCatching {
+                json.decodeFromString<List<CourseActivity>>(entity.activitiesJson)
+            }.getOrDefault(emptyList())
+            CourseMeeting(
+                id = entity.id.substringAfter('_', entity.id),
+                index = entity.index,
+                title = entity.title,
+                topic = entity.topic,
+                summaryHtml = entity.summaryHtml,
+                activities = activities,
+            )
+        }
+    }
+}
+
+data class CourseDetailUiState(
+    val courseTitle: String = "Mata Kuliah",
+    val meetings: List<CourseMeeting> = emptyList(),
+    val expandedIds: Set<String> = emptySet(),
+    val tasksOnly: Boolean = false,
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
+    val pagePreview: PageModuleData? = null,
+    val folderPreview: FolderModuleData? = null,
+    val statusMessage: String? = null,
+    val viewerTarget: ViewerTarget? = null,
+)
+
+class CoursesViewModel(
+    private val container: AppContainer,
+) : ViewModel() {
+    val courses: StateFlow<List<CourseEntity>> = container.database.courseDao()
+        .observeCourses()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _detailState = MutableStateFlow(CourseDetailUiState())
+    val detailState: StateFlow<CourseDetailUiState> = _detailState.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun refreshCourses() {
+        if (_isRefreshing.value) return
+        _isRefreshing.value = true
+        viewModelScope.launch {
+            runCatching { container.taskSyncEngine.syncTasks(verifyLimit = 6) }
+            _isRefreshing.value = false
+        }
+    }
+
+    fun togglePin(courseId: String, currentlyPinned: Boolean) {
+        viewModelScope.launch {
+            container.database.courseDao().setPinned(courseId, !currentlyPinned)
+        }
+    }
+
+    fun loadCourseDetail(courseId: String) {
+        _detailState.value = CourseDetailUiState(isLoading = true)
+        viewModelScope.launch {
+            val cachedCourse = container.database.courseDao().getAllOnce().firstOrNull { it.id == courseId }
+            val cachedEntities = container.database.meetingDao().observeMeetingsForCourse(courseId).first()
+            val cachedMeetings = CourseMeetingMapper.fromEntities(cachedEntities)
+            if (cachedMeetings.isNotEmpty()) {
+                _detailState.value = _detailState.value.copy(
+                    courseTitle = cachedCourse?.title ?: "Mata Kuliah",
+                    meetings = cachedMeetings,
+                    expandedIds = setOf(cachedMeetings.last().id),
+                )
+            }
+
+            runCatching {
+                val detail: CourseDetail = container.moodleCourseScraper.fetchCourseDetail(courseId)
+                val now = System.currentTimeMillis()
+                container.database.meetingDao().replaceCourseMeetings(
+                    courseId,
+                    detail.meetings.map { m ->
+                        MeetingEntity(
+                            id = "${courseId}_${m.id}",
+                            courseId = courseId,
+                            index = m.index,
+                            title = m.title,
+                            topic = m.topic,
+                            summaryHtml = m.summaryHtml,
+                            activitiesJson = json.encodeToString(m.activities),
+                            updatedAt = now,
+                        )
+                    },
+                )
+                val defaultExpanded = detail.meetings.lastOrNull()?.id?.let { setOf(it) } ?: emptySet()
+                _detailState.value = _detailState.value.copy(
+                    courseTitle = detail.title,
+                    meetings = detail.meetings,
+                    expandedIds = defaultExpanded,
+                    isLoading = false,
+                    errorMessage = null,
+                )
+            }.onFailure { err ->
+                _detailState.value = _detailState.value.copy(
+                    isLoading = false,
+                    errorMessage = if (cachedMeetings.isNotEmpty()) {
+                        "Menampilkan cache offline (${err.message ?: "gagal terhubung"})."
+                    } else {
+                        err.message ?: "Gagal memuat pertemuan mata kuliah."
+                    },
+                )
+            }
+        }
+    }
+
+    fun toggleMeeting(meetingId: String) {
+        val current = _detailState.value.expandedIds
+        val next = if (current.contains(meetingId)) current - meetingId else current + meetingId
+        _detailState.value = _detailState.value.copy(expandedIds = next)
+    }
+
+    fun expandOrCollapseAll() {
+        val allIds = _detailState.value.meetings.map { it.id }.toSet()
+        val next = if (_detailState.value.expandedIds.size == allIds.size) emptySet() else allIds
+        _detailState.value = _detailState.value.copy(expandedIds = next)
+    }
+
+    fun toggleTasksOnly() {
+        _detailState.value = _detailState.value.copy(tasksOnly = !_detailState.value.tasksOnly)
+    }
+
+    fun openPage(cmid: String) {
+        viewModelScope.launch {
+            _detailState.value = _detailState.value.copy(statusMessage = "Memuat halaman...")
+            runCatching { container.moodleCourseScraper.fetchPageModule(cmid) }
+                .onSuccess { _detailState.value = _detailState.value.copy(pagePreview = it, statusMessage = null) }
+                .onFailure { _detailState.value = _detailState.value.copy(statusMessage = it.message) }
+        }
+    }
+
+    fun openFolder(cmid: String) {
+        viewModelScope.launch {
+            _detailState.value = _detailState.value.copy(statusMessage = "Memuat berkas folder...")
+            runCatching { container.moodleCourseScraper.fetchFolderModule(cmid) }
+                .onSuccess { _detailState.value = _detailState.value.copy(folderPreview = it, statusMessage = null) }
+                .onFailure { _detailState.value = _detailState.value.copy(statusMessage = it.message) }
+        }
+    }
+
+    fun dismissPreview() {
+        _detailState.value = _detailState.value.copy(pagePreview = null, folderPreview = null, statusMessage = null)
+    }
+
+    fun downloadAndOpenFile(context: Context, fileName: String, url: String) {
+        viewModelScope.launch {
+            _detailState.value = _detailState.value.copy(statusMessage = "Mengunduh $fileName...")
+            val safeName = fileName.replace(Regex("""[^\w.\- ]"""), "_").ifBlank { "materi.bin" }
+            val target = File(File(context.cacheDir, "downloads"), safeName)
+            val res = container.sessionCoordinator.downloadAuthenticatedFile(url, target)
+            res.onSuccess { file ->
+                _detailState.value = _detailState.value.copy(statusMessage = null)
+                if (FileViewerKind.of(fileName) != FileViewerKind.OTHER) {
+                    // PDF / xlsx / gambar dipratinjau langsung di aplikasi.
+                    _detailState.value = _detailState.value.copy(viewerTarget = ViewerTarget(file.path, fileName))
+                    return@onSuccess
+                }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(intent) }.onFailure {
+                    _detailState.value = _detailState.value.copy(statusMessage = "Tidak ada aplikasi pembuka untuk $safeName.")
+                }
+            }.onFailure { err ->
+                _detailState.value = _detailState.value.copy(statusMessage = err.message ?: "Gagal mengunduh file.")
+            }
+        }
+    }
+
+    fun consumeViewerTarget() {
+        _detailState.value = _detailState.value.copy(viewerTarget = null)
+    }
+
+    fun showStatus(msg: String) {
+        _detailState.value = _detailState.value.copy(statusMessage = msg)
+    }
+
+    fun ssoUrlFor(targetUrl: String): String = container.spadaScraper.resolveGatewaySsoUrl(targetUrl)
+}
