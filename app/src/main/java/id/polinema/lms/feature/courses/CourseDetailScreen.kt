@@ -1,5 +1,7 @@
 package id.polinema.lms.feature.courses
 
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -82,7 +84,7 @@ fun CourseDetailScreen(
             .fillMaxSize()
             .background(colors.ground),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Column {
                 Row(
                     modifier = Modifier
@@ -121,7 +123,6 @@ fun CourseDetailScreen(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (state.isLoading || state.statusMessage != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
@@ -142,7 +143,7 @@ fun CourseDetailScreen(
         ) {
             if (state.errorMessage != null) {
                 item {
-                    Surface(shape = RoundedCornerShape(10.dp), color = colors.dangerBg) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
                         Text(
                             text = state.errorMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
@@ -163,10 +164,9 @@ fun CourseDetailScreen(
 
                 val isExpanded = state.expandedIds.contains(meeting.id)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().warmShadow(),
                 ) {
                     Column {
                         Row(
@@ -183,7 +183,7 @@ fun CourseDetailScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.textPrimary,
                                 )
-                                if (!meeting.topic.isNullOrBlank()) {
+                                if (!meeting.topic.isNullOrBlank() && meeting.topic.any { it.isLetterOrDigit() }) {
                                     Text(
                                         text = meeting.topic,
                                         style = MaterialTheme.typography.bodySmall,

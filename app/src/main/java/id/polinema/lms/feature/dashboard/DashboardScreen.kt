@@ -1,9 +1,18 @@
 package id.polinema.lms.feature.dashboard
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,33 +23,66 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.polinema.lms.core.database.CourseEntity
+import id.polinema.lms.core.database.TaskEntity
+import id.polinema.lms.core.ui.components.AllClearCard
+import id.polinema.lms.core.ui.components.CourseMonogram
+import id.polinema.lms.core.ui.components.Dp4
+import id.polinema.lms.core.ui.components.NextUpCard
+import id.polinema.lms.core.ui.components.SectionHeader
 import id.polinema.lms.core.ui.components.SemesterRibbon
-import id.polinema.lms.core.ui.components.TaskLedgerCard
+import id.polinema.lms.core.ui.components.SkeletonCard
+import id.polinema.lms.core.ui.components.TaskCard
+import id.polinema.lms.core.ui.components.TaskPreviewSheet
+import id.polinema.lms.core.ui.components.WarmCard
+import id.polinema.lms.core.ui.components.rememberHaptics
+import id.polinema.lms.core.ui.components.staggeredEntrance
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
+import id.polinema.lms.core.ui.theme.TABULAR
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,242 +91,332 @@ fun DashboardScreen(
     onOpenTask: (String) -> Unit,
     onOpenTasksWithFilter: (String) -> Unit,
     onOpenCourse: (String) -> Unit,
+    onOpenProfile: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val colors = PolinemaTheme.colors
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var preview by remember { mutableStateOf<TaskEntity?>(null) }
+    var overdueOpen by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.ground),
-    ) {
-        Surface(color = colors.surfaceCard) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "PolinemaLMS",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "${state.classCode} · Sync ${state.lastSyncLabel}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.textSecondary,
-                        )
-                    }
-                    IconButton(
-                        onClick = viewModel::refreshNow,
-                        modifier = Modifier.defaultMinSize(48.dp, 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Segarkan tugas",
-                            tint = colors.primaryBlue,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                SemesterRibbon(currentWeek = state.currentWeek)
-            }
+    val openInMoodle: (TaskEntity) -> Unit = { task ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.moodleUrlFor(task)))) }
+    }
+    val hide: (TaskEntity) -> Unit = { task ->
+        viewModel.setHidden(task.cmid, true)
+        scope.launch {
+            val res = snackbar.showSnackbar("\"${task.title}\" disembunyikan", actionLabel = "Urungkan", withDismissAction = true)
+            if (res == SnackbarResult.ActionPerformed) viewModel.setHidden(task.cmid, false)
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+    }
 
-        if (state.isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = colors.primaryBlue,
-                trackColor = colors.surfaceSubtle,
-            )
-        }
-
+    Box(Modifier.fillMaxSize().background(colors.ground)) {
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
-            onRefresh = viewModel::refreshNow,
+            onRefresh = {
+                haptics.tick()
+                viewModel.refreshNow()
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (state.errorMessage != null) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = colors.dangerBg,
-                        ) {
-                            Text(
-                                text = state.errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.dangerFg,
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            )
+                item(key = "header") {
+                    GreetingHeader(
+                        name = state.studentName,
+                        waiting = state.waitingCount,
+                        syncLabel = state.lastSyncLabel,
+                        classCode = state.classCode,
+                        refreshing = state.isRefreshing,
+                        onRefresh = viewModel::refreshNow,
+                        onProfile = onOpenProfile,
+                    )
+                }
+
+                state.errorMessage?.let { msg ->
+                    item(key = "error") {
+                        WarmCard(color = colors.dangerBg, contentPadding = Dp4.Compact) {
+                            Text("Sinkronisasi gagal", style = MaterialTheme.typography.titleSmall, color = colors.dangerFg)
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = colors.dangerFg)
+                            Row {
+                                TextButton(onClick = viewModel::refreshNow) { Text("Coba lagi", color = colors.dangerFg) }
+                                TextButton(onClick = viewModel::dismissError) { Text("Tutup", color = colors.dangerFg) }
+                            }
                         }
                     }
                 }
 
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                item(key = "nextup") {
+                    val next = state.nextUp
+                    when {
+                        next != null -> NextUpCard(task = next, onOpen = { onOpenTask(next.cmid) })
+                        !state.hasLoaded || (state.isRefreshing && state.upcoming.isEmpty()) -> SkeletonCard(lines = 4)
+                        else -> AllClearCard(submittedThisWeek = state.completedTasks.size)
+                    }
+                }
+
+                item(key = "quick") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 10.dp),
                     ) {
-                        KpiActionCard(
-                            count = state.dueTodayOrOverdueCount,
-                            label = "Deadline Hari Ini",
-                            accent = if (state.dueTodayOrOverdueCount > 0) colors.dangerFg else colors.textPrimary,
-                            onClick = { onOpenTasksWithFilter("TODAY") },
-                            modifier = Modifier.weight(1f),
-                        )
-                        KpiActionCard(
-                            count = state.newTaskCount,
-                            label = "Tugas Baru",
-                            accent = colors.primaryBlue,
-                            onClick = { onOpenTasksWithFilter(if (state.newTaskCount > 0) "NEW" else "PENDING") },
-                            modifier = Modifier.weight(1f),
+                        item {
+                            QuickFilter(Icons.Outlined.Today, "Hari ini", state.dueTodayOrOverdueCount) { onOpenTasksWithFilter("TODAY") }
+                        }
+                        item {
+                            QuickFilter(Icons.Outlined.EditNote, "Draft", state.draftCount) { onOpenTasksWithFilter("DRAFT") }
+                        }
+                        item {
+                            QuickFilter(Icons.Outlined.NewReleases, "Baru", state.newTaskCount) { onOpenTasksWithFilter("NEW") }
+                        }
+                    }
+                }
+
+                item(key = "week") {
+                    WarmCard(contentPadding = Dp4.Compact) { SemesterRibbon(currentWeek = state.currentWeek) }
+                }
+
+                if (state.upcoming.isNotEmpty()) {
+                    item(key = "upcomingHeader") {
+                        SectionHeader("Berikutnya", actionLabel = "Semua tugas", onAction = { onOpenTasksWithFilter("ALL") })
+                    }
+                    itemsIndexed(state.upcoming, key = { _, t -> "up_${t.cmid}" }) { index, task ->
+                        TaskCard(
+                            task = task,
+                            onOpen = { onOpenTask(task.cmid) },
+                            isNew = DashboardMetricsCalculator.isNewlyDetected(task, state.initialSeedAtMs, System.currentTimeMillis()),
+                            onPreview = { preview = task },
+                            onOpenInMoodle = { openInMoodle(task) },
+                            modifier = Modifier.animateItem().staggeredEntrance(index, task.cmid),
                         )
                     }
                 }
 
                 if (state.pinnedCourses.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Mata Kuliah Disematkan",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.pinnedCourses, key = { it.id }) { course ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = colors.surfaceCard,
-                                    border = BorderStroke(1.dp, colors.hairline),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .clickable { onOpenCourse(course.id) },
-                                ) {
-                                    Text(
-                                        text = course.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    )
+                    item(key = "pinned") {
+                        Column {
+                            SectionHeader("Mata kuliah disematkan")
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 12.dp),
+                            ) {
+                                items(state.pinnedCourses, key = { it.id }) { course ->
+                                    PinnedCourseChip(course) { onOpenCourse(course.id) }
                                 }
                             }
                         }
                     }
                 }
 
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Daftar Tugas Aktif",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "Semua →",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primaryBlue,
+                if (state.overdue.isNotEmpty()) {
+                    item(key = "overdueHeader") {
+                        val rotation by animateFloatAsState(if (overdueOpen) 180f else 0f, tween(PolinemaMotion.MEDIUM), label = "chev")
+                        Row(
                             modifier = Modifier
-                                .clickable { onOpenTasksWithFilter("ALL") }
-                                .padding(vertical = 4.dp),
-                        )
-                    }
-                }
-
-                if (state.activeTasks.isEmpty()) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.surfaceCard,
-                            border = BorderStroke(1.dp, colors.hairline),
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    haptics.tick()
+                                    overdueOpen = !overdueOpen
+                                }
+                                .defaultMinSize(minHeight = 48.dp)
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Belum ada tugas aktif yang tertunda. Tarik ke bawah untuk menyegarkan dari SPADA.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                "Terlewat",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "${state.overdue.size}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+                                color = colors.dangerFg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(colors.dangerBg)
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                            Icon(
+                                Icons.Outlined.ExpandMore,
+                                contentDescription = if (overdueOpen) "Ciutkan" else "Tampilkan tugas terlewat",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.padding(start = 8.dp).rotate(rotation),
                             )
                         }
                     }
-                } else {
-                    items(state.activeTasks, key = { it.cmid }) { task ->
-                        val isNew = DashboardMetricsCalculator.isNewlyDetected(
-                            task = task,
-                            initialSeedAtMs = state.initialSeedAtMs,
-                            nowMs = System.currentTimeMillis(),
-                        )
-                        TaskLedgerCard(
-                            task = task,
-                            isNew = isNew,
-                            onClick = { onOpenTask(task.cmid) },
-                        )
+                    item(key = "overdueList") {
+                        AnimatedVisibility(
+                            visible = overdueOpen,
+                            enter = expandVertically(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) + fadeIn(),
+                            exit = shrinkVertically(tween(PolinemaMotion.SHORT)) + fadeOut(),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    "Geser ke kiri untuk menyembunyikan tugas lama.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                                state.overdue.forEach { task ->
+                                    androidx.compose.runtime.key(task.cmid) {
+                                        TaskCard(
+                                            task = task,
+                                            onOpen = { onOpenTask(task.cmid) },
+                                            onPreview = { preview = task },
+                                            onOpenInMoodle = { openInMoodle(task) },
+                                            onHide = { hide(task) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (state.completedTasks.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Baru Dikumpulkan",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textSecondary,
-                        )
-                    }
+                    item(key = "doneHeader") { SectionHeader("Baru dikumpulkan") }
                     items(state.completedTasks, key = { "done_${it.cmid}" }) { task ->
-                        TaskLedgerCard(
-                            task = task,
-                            onClick = { onOpenTask(task.cmid) },
-                        )
+                        TaskCard(task = task, onOpen = { onOpenTask(task.cmid) }, onPreview = { preview = task }, modifier = Modifier.animateItem())
                     }
                 }
             }
         }
+
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp))
+    }
+
+    preview?.let { task ->
+        TaskPreviewSheet(
+            task = task,
+            onDismiss = { preview = null },
+            onOpen = {
+                preview = null
+                onOpenTask(task.cmid)
+            },
+            onOpenInMoodle = {
+                preview = null
+                openInMoodle(task)
+            },
+        )
     }
 }
 
 @Composable
-private fun KpiActionCard(
-    count: Int,
-    label: String,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun GreetingHeader(
+    name: String,
+    waiting: Int,
+    syncLabel: String,
+    classCode: String,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onProfile: () -> Unit,
 ) {
     val colors = PolinemaTheme.colors
-    Surface(
-        modifier = modifier
-            .defaultMinSize(minHeight = 68.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceCard,
-        border = BorderStroke(1.dp, colors.hairline),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    val hour = remember { ZonedDateTime.now(ZoneId.of("Asia/Jakarta")).hour }
+    val greeting = when (hour) {
+        in 4..10 -> "Selamat pagi"
+        in 11..14 -> "Selamat siang"
+        in 15..17 -> "Selamat sore"
+        else -> "Selamat malam"
+    }
+    val firstName = name.split(" ").firstOrNull { it.isNotBlank() && !it.all(Char::isDigit) && it != "MAHASISWA" }
+        ?.lowercase()?.replaceFirstChar { it.uppercase() }
+    val spin by animateFloatAsState(if (refreshing) 360f else 0f, tween(if (refreshing) 900 else 0), label = "spin")
+
+    Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold,
-                color = accent,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
+                text = if (firstName != null) "$greeting, $firstName" else greeting,
+                style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
+                modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Segarkan", tint = colors.textSecondary, modifier = Modifier.rotate(spin))
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(colors.primarySoftBg)
+                    .clickable(onClick = onProfile),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initials(name),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primarySoftFg,
+                )
+            }
         }
+        Text(
+            text = when (waiting) {
+                0 -> "Semua tugas beres"
+                1 -> "1 tugas menunggumu"
+                else -> "$waiting tugas menunggumu"
+            },
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+        )
+        Text(
+            text = "Sinkron $syncLabel · $classCode",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
+            color = colors.textSecondary,
+        )
+    }
+}
+
+private fun initials(name: String): String {
+    val parts = name.split(" ").filter { it.isNotBlank() && !it.all(Char::isDigit) && it != "MAHASISWA" }
+    return parts.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "PL" }
+}
+
+@Composable
+private fun QuickFilter(icon: ImageVector, label: String, count: Int, onClick: () -> Unit) {
+    val colors = PolinemaTheme.colors
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .warmShadow(shape, 0.7f)
+            .clip(shape)
+            .background(colors.surfaceCard)
+            .clickable(onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(start = 14.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.primaryBlue, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "$count",
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+            color = if (count > 0) colors.primaryBlue else colors.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun PinnedCourseChip(course: CourseEntity, onClick: () -> Unit) {
+    val colors = PolinemaTheme.colors
+    WarmCard(onClick = onClick, contentPadding = Dp4(12.dp, 12.dp), modifier = Modifier.width(168.dp)) {
+        CourseMonogram(course.rawTitle.ifBlank { course.title }, size = 36.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            course.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -1,5 +1,8 @@
 package id.polinema.lms.feature.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -62,7 +65,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(colors.ground),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -75,26 +78,32 @@ fun SettingsScreen(
                 Text("Pengaturan & Akun", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.user?.let { user ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text(user.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                        Text(
+                            user.name.takeIf { n -> n.isNotBlank() && !n.startsWith("MAHASISWA ") }
+                                ?.lowercase()?.split(" ")?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                                ?: "Mahasiswa Polinema",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${user.nim} · ${user.classCode ?: "-"}",
+                            text = listOfNotNull("NIM ${user.nim}", user.classCode?.takeIf { it.isNotBlank() }).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -104,10 +113,10 @@ fun SettingsScreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CardShape,
                 color = colors.surfaceCard,
-                border = BorderStroke(1.dp, colors.hairline),
-            ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Text("Pengingat Deadline Lokal", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(4.dp))
@@ -190,10 +199,10 @@ fun SettingsScreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CardShape,
                 color = colors.surfaceCard,
-                border = BorderStroke(1.dp, colors.hairline),
-            ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Text("Tampilan Aplikasi", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
@@ -214,10 +223,10 @@ fun SettingsScreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CardShape,
                 color = colors.surfaceCard,
-                border = BorderStroke(1.dp, colors.hairline),
-            ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Text("Minggu Perkuliahan Aktif", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(4.dp))

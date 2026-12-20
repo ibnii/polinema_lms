@@ -108,7 +108,6 @@ fun FileViewerScreen(
                 Icon(Icons.Outlined.OpenInNew, contentDescription = "Buka dengan aplikasi lain")
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (!file.exists()) {
             Message("Berkas tidak ditemukan di cache. Silakan unduh ulang.")

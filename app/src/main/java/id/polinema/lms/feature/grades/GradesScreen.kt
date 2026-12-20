@@ -1,6 +1,10 @@
 package id.polinema.lms.feature.grades
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.width
+import id.polinema.lms.core.ui.theme.TABULAR
+import id.polinema.lms.core.ui.components.CourseMonogram
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +58,7 @@ fun GradesScreen(
             .fillMaxSize()
             .background(colors.ground),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -70,14 +74,13 @@ fun GradesScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali")
                 }
                 Text(
-                    text = state.selectedCourseReport?.courseTitle ?: "Nilai (Grades)",
+                    text = state.selectedCourseReport?.courseTitle ?: "Nilai",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (state.isLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
@@ -112,10 +115,10 @@ fun GradesScreen(
 
                 items(report.items, key = { it.id }) { item ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CardShape,
                         color = colors.surfaceCard,
-                        border = BorderStroke(1.dp, colors.hairline),
-                    ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -127,11 +130,7 @@ fun GradesScreen(
                                     color = colors.textPrimary,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
-                                Text(
-                                    text = item.grade,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.primaryBlue,
-                                )
+                                GradeValue(item.grade)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -179,7 +178,7 @@ fun GradesScreen(
 
             if (state.errorMessage != null) {
                 item {
-                    Surface(shape = RoundedCornerShape(10.dp), color = colors.dangerBg) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
                         Text(
                             text = state.errorMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
@@ -192,33 +191,43 @@ fun GradesScreen(
 
             items(displayed, key = { it.courseId }) { row ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
-                        .clickable { viewModel.openCourseReport(row.courseId) },
+                        .clickable { viewModel.openCourseReport(row.courseId) }.warmShadow(),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        CourseMonogram(row.courseTitle, size = 40.dp)
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             text = row.courseTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
-                        Text(
-                            text = row.grade,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                            color = colors.primaryBlue,
-                        )
+                        GradeValue(row.grade)
                     }
                 }
             }
         }
     }
+}
+
+/** Nilai ditampilkan netral & tabular; nilai kosong ("-") tampil redup, bukan biru aksi. */
+@Composable
+private fun GradeValue(raw: String) {
+    val colors = PolinemaTheme.colors
+    val empty = raw.isBlank() || raw.trim() == "-"
+    Text(
+        text = if (empty) "Belum ada nilai" else raw,
+        style = (if (empty) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleMedium)
+            .copy(fontFeatureSettings = TABULAR),
+        color = if (empty) colors.textSecondary else colors.textPrimary,
+    )
 }

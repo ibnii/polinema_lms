@@ -1,6 +1,16 @@
 package id.polinema.lms.feature.chat
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import id.polinema.lms.core.ui.theme.TABULAR
+import id.polinema.lms.core.ui.components.Dp4
+import id.polinema.lms.core.ui.components.WarmCard
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +68,7 @@ fun ChatListScreen(
             .fillMaxSize()
             .background(colors.ground),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -71,7 +81,6 @@ fun ChatListScreen(
                 Text("Pesan Moodle", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (state.isLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
@@ -84,7 +93,7 @@ fun ChatListScreen(
         ) {
             if (state.errorMessage != null) {
                 item {
-                    Surface(shape = RoundedCornerShape(10.dp), color = colors.dangerBg) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
                         Text(
                             text = state.errorMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
@@ -98,10 +107,10 @@ fun ChatListScreen(
             if (!state.isLoading && state.conversations.isEmpty() && state.errorMessage == null) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CardShape,
                         color = colors.surfaceCard,
-                        border = BorderStroke(1.dp, colors.hairline),
-                    ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                         Text(
                             text = "Belum ada percakapan Moodle.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -113,40 +122,83 @@ fun ChatListScreen(
             }
 
             items(state.conversations, key = { it.id }) { conv ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .clickable { onOpenThread(conv.id, conv.name) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(conv.name, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                            conv.lastMessage?.textPlain?.takeIf(String::isNotBlank)?.let { preview ->
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = preview,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (conv.unreadCount > 0) {
-                            StatusBadgeRaw(
-                                text = conv.unreadCount.toString(),
-                                bg = colors.primarySoftBg,
-                                fg = colors.primarySoftFg,
-                            )
-                        }
+                ConversationRow(conv, onClick = { onOpenThread(conv.id, conv.name) })
+            }
+        }
+    }
+}
+
+private fun titleCase(raw: String): String =
+    if (raw.any { it.isLowerCase() }) raw
+    else raw.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+
+private fun relativeTime(epochSec: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (epochSec <= 0L) return ""
+    val zone = java.time.ZoneId.of("Asia/Jakarta")
+    val t = java.time.Instant.ofEpochSecond(epochSec).atZone(zone)
+    val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    return when (t.toLocalDate()) {
+        today -> t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        today.minusDays(1) -> "Kemarin"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.forLanguageTag("id-ID")))
+    }
+}
+
+@Composable
+private fun ConversationRow(conv: id.polinema.lms.core.model.ChatConversation, onClick: () -> Unit) {
+    val colors = PolinemaTheme.colors
+    val isSelf = conv.type == id.polinema.lms.core.model.ChatConversationType.SELF
+    val name = titleCase(conv.name)
+    val unread = conv.unreadCount > 0
+    WarmCard(onClick = onClick, contentPadding = Dp4(14.dp, 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (isSelf) colors.draftAmberBg else colors.primarySoftBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelf) {
+                    Icon(Icons.Outlined.EditNote, contentDescription = null, tint = colors.draftAmberFg)
+                } else {
+                    Text(
+                        name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primarySoftFg,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    conv.lastMessage?.let { m ->
+                        Text(
+                            relativeTime(m.timeCreated),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
+                            color = if (unread) colors.primaryBlue else colors.textSecondary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        conv.lastMessage?.textPlain?.takeIf(String::isNotBlank)
+                            ?: if (isSelf) "Catatan untuk dirimu sendiri" else "Belum ada pesan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (unread) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (unread) {
+                        Spacer(Modifier.width(8.dp))
+                        StatusBadgeRaw(text = conv.unreadCount.toString(), bg = colors.primaryBlue, fg = colors.onPrimaryBlue)
                     }
                 }
             }
@@ -174,7 +226,7 @@ fun ChatThreadScreen(
             .background(colors.ground)
             .imePadding(),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -193,7 +245,6 @@ fun ChatThreadScreen(
                 )
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (state.isLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
@@ -222,10 +273,10 @@ fun ChatThreadScreen(
                     horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CardShape,
                         color = if (isMine) colors.primarySoftBg else colors.surfaceCard,
-                        border = if (isMine) null else BorderStroke(1.dp, colors.hairline),
-                        modifier = Modifier.widthIn(max = 290.dp),
+                        border = null,
+                        modifier = Modifier.widthIn(max = 290.dp).warmShadow(),
                     ) {
                         Text(
                             text = msg.textPlain,
@@ -237,9 +288,7 @@ fun ChatThreadScreen(
                 }
             }
         }
-
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

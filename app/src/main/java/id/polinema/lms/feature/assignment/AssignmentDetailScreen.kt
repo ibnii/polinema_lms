@@ -1,10 +1,18 @@
 package id.polinema.lms.feature.assignment
 
+import androidx.compose.foundation.layout.width
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
+import id.polinema.lms.core.ui.components.CourseTag
+import id.polinema.lms.core.ui.components.rememberHaptics
+import id.polinema.lms.core.ui.components.formatLiveCountdown
+import id.polinema.lms.core.ui.components.rememberLiveNow
+import id.polinema.lms.core.ui.components.sharedTaskBounds
+import id.polinema.lms.core.ui.theme.TABULAR
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +81,12 @@ fun AssignmentDetailScreen(
         val target = if (MoodleUrlSecurity.safeResolveMoodleUrl(url).isNotBlank()) viewModel.ssoUrlFor(url) else url
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
     }
+    val haptics = rememberHaptics()
+    LaunchedEffect(state.feedbackBanner, state.isError) {
+        if (state.feedbackBanner != null && state.detail != null) {
+            if (state.isError) haptics.reject() else haptics.confirm()
+        }
+    }
     LaunchedEffect(state.viewerTarget) {
         state.viewerTarget?.let {
             onOpenViewer(it)
@@ -97,7 +111,7 @@ fun AssignmentDetailScreen(
             .fillMaxSize()
             .background(colors.ground),
     ) {
-        Surface(color = colors.surfaceCard) {
+        Surface(color = colors.ground) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -108,7 +122,7 @@ fun AssignmentDetailScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali")
                 }
                 Text(
-                    text = state.detail?.courseTitle ?: "Detail Tugas",
+                    text = "Detail tugas",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -132,7 +146,6 @@ fun AssignmentDetailScreen(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         if (state.isLoading || state.isSubmitting) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primaryBlue)
@@ -142,7 +155,7 @@ fun AssignmentDetailScreen(
         if (detail == null) {
             if (!state.isLoading && state.feedbackBanner != null) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = colors.dangerBg) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
                         Text(
                             text = state.feedbackBanner.orEmpty(),
                             color = colors.dangerFg,
@@ -165,45 +178,64 @@ fun AssignmentDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Deadline & Status ALWAYS visible above the fold
+            // Deadline & status selalu terlihat di atas lipatan; kartu ini berbagi batas dengan kartu asal.
+            val liveNow by rememberLiveNow(detail.dueEpochMs)
+            val liveCountdown = DateUtils.formatCountdownLabel(detail.dueEpochMs, liveNow)
+            val live = formatLiveCountdown(detail.dueEpochMs, liveNow)
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CardShape,
                 color = colors.surfaceCard,
-                border = BorderStroke(1.dp, colors.hairline),
+                modifier = Modifier.sharedTaskBounds(cmid).warmShadow(),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = detail.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        )
+                        CourseTag(detail.courseTitle, showName = true, modifier = Modifier.weight(1f).padding(end = 8.dp))
                         StatusPill(
                             status = detail.status,
-                            urgency = countdown.urgency,
-                            relativeCountdown = countdown.relativeLabel,
+                            urgency = liveCountdown.urgency,
+                            relativeCountdown = liveCountdown.relativeLabel,
                         )
                     }
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = detail.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(10.dp))
                     val dueColor = when {
                         detail.status == TaskStatus.SUBMITTED -> colors.textSecondary
-                        countdown.urgency == UrgencyLevel.OVERDUE || countdown.urgency == UrgencyLevel.CRITICAL -> colors.dangerFg
-                        detail.status == TaskStatus.DRAFT || countdown.urgency == UrgencyLevel.WARNING -> colors.draftAmberFg
-                        else -> colors.textSecondary
+                        liveCountdown.urgency == UrgencyLevel.OVERDUE || liveCountdown.urgency == UrgencyLevel.CRITICAL -> colors.dangerFg
+                        detail.status == TaskStatus.DRAFT || liveCountdown.urgency == UrgencyLevel.WARNING -> colors.draftAmberFg
+                        else -> colors.primaryBlue
+                    }
+                    if (live != null && detail.status != TaskStatus.SUBMITTED) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = live,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = TABULAR),
+                                color = dueColor,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "lagi",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(bottom = 5.dp),
+                            )
+                        }
                     }
                     Text(
-                        text = "Batas waktu: ${detail.dueDateRaw ?: deadlineLabel}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        text = "Tutup ${detail.dueDateRaw?.let { DateUtils.formatDeadlineDayAndClock(detail.dueEpochMs, liveNow) } ?: deadlineLabel}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR),
                         fontWeight = FontWeight.SemiBold,
-                        color = dueColor,
+                        color = if (live != null) colors.textSecondary else dueColor,
                     )
                     Text(
-                        text = "${detail.submissionStatusLabel} · ${detail.gradingStatusLabel}",
+                        text = "${localizeMoodleStatus(detail.submissionStatusLabel)} · ${localizeMoodleStatus(detail.gradingStatusLabel)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
@@ -232,7 +264,7 @@ fun AssignmentDetailScreen(
 
             if (state.feedbackBanner != null) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = if (state.isError) colors.dangerBg else if (detail.status == TaskStatus.DRAFT) colors.draftAmberBg else colors.submittedGreenBg,
                 ) {
                     Text(
@@ -246,10 +278,10 @@ fun AssignmentDetailScreen(
 
             if (!detail.gradeValue.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text("Nilai: ${detail.gradeValue}", style = MaterialTheme.typography.titleSmall, color = colors.submittedGreenFg)
                         detail.feedbackHtml?.takeIf { it.isNotBlank() }?.let { fb ->
@@ -262,10 +294,10 @@ fun AssignmentDetailScreen(
 
             if (detail.instructionsHtml.isNotBlank() || detail.attachments.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Instruksi Tugas", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                         if (detail.instructionsHtml.isNotBlank()) {
@@ -291,10 +323,10 @@ fun AssignmentDetailScreen(
 
             if (!detail.submittedOnlineTextHtml.isNullOrBlank() || detail.submittedFiles.isNotEmpty() || detail.comments.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Hasil Pengumpulan Anda", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                         detail.submittedOnlineTextHtml?.takeIf { it.isNotBlank() }?.let { html ->
@@ -324,12 +356,36 @@ fun AssignmentDetailScreen(
                 }
             }
 
-            if (detail.editConfig.canEdit) {
+            val hasSubmissionInput = detail.editConfig.allowOnlineText || detail.editConfig.allowFileUpload
+            if (detail.editConfig.canEdit && !hasSubmissionInput) {
+                Surface(shape = CardShape, color = colors.surfaceCard, modifier = Modifier.warmShadow()) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                        Text("Kumpulkan lewat Moodle", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Form pengumpulan tugas ini belum bisa dibaca aplikasi (mis. kuis atau jenis pengumpulan khusus). Buka di Moodle untuk mengumpulkan; statusnya akan tersinkron di sini.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.ssoUrlFor(detail.moodleUrl)))) }
+                                    .onFailure { viewModel.showError("Tidak ada browser untuk membuka Moodle.") }
+                            },
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = colors.onPrimaryBlue),
+                        ) { Text("Buka di Moodle", style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+            }
+
+            if (detail.editConfig.canEdit && hasSubmissionInput) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CardShape,
                     color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.hairline),
-                ) {
+            modifier = Modifier.warmShadow(),
+        ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Pengumpulan Tugas", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
 
@@ -507,5 +563,20 @@ fun AssignmentDetailScreen(
                 TextButton(onClick = viewModel::dismissConfirmDialogs) { Text("Batal") }
             },
         )
+    }
+}
+
+/** Label status bawaan Moodle (EN) → Bahasa Indonesia yang ramah. */
+internal fun localizeMoodleStatus(label: String): String {
+    val l = label.trim().lowercase()
+    return when {
+        l.isBlank() -> label
+        l == "no attempt" || l.contains("no submission") -> "Belum ada pengumpulan"
+        l.contains("draft") -> "Draft, belum dikirim final"
+        l.contains("submitted for grading") -> "Sudah dikirim untuk dinilai"
+        l == "not graded" -> "Belum dinilai"
+        l == "graded" -> "Sudah dinilai"
+        l.contains("new attempt") -> "Percobaan baru"
+        else -> label
     }
 }

@@ -1,6 +1,35 @@
 package id.polinema.lms.feature.navigation
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import id.polinema.lms.core.ui.components.LocalNavAnimatedVisibilityScope
+import id.polinema.lms.core.ui.components.LocalSharedTransitionScope
+import id.polinema.lms.core.ui.components.rememberHaptics
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.theme.LocalReducedMotion
+import id.polinema.lms.core.ui.theme.PolinemaMotion
 import android.net.Uri
 import id.polinema.lms.core.viewer.ViewerTarget
 import id.polinema.lms.feature.viewer.FileViewerScreen
@@ -62,15 +91,28 @@ private data class BottomNavTab(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
 )
 
 private val BOTTOM_TABS = listOf(
-    BottomNavTab("dashboard", "Beranda", Icons.Outlined.Home),
-    BottomNavTab("tasks", "Tugas", Icons.Outlined.AssignmentTurnedIn),
-    BottomNavTab("courses", "Matkul", Icons.AutoMirrored.Outlined.MenuBook),
-    BottomNavTab("more", "Lainnya", Icons.Outlined.MoreHoriz),
+    BottomNavTab("dashboard", "Beranda", Icons.Outlined.Home, Icons.Filled.Home),
+    BottomNavTab("tasks", "Tugas", Icons.Outlined.AssignmentTurnedIn, Icons.Filled.AssignmentTurnedIn),
+    BottomNavTab("courses", "Matkul", Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Filled.MenuBook),
+    BottomNavTab("more", "Lainnya", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz),
 )
 
+/** Setiap tujuan navigasi menyediakan AnimatedVisibilityScope-nya untuk shared element. */
+private fun NavGraphBuilder.screen(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) = composable(route = route, arguments = arguments) { entry ->
+    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+        content(entry)
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PolinemaNavHost(
     container: AppContainer,
@@ -81,6 +123,8 @@ fun PolinemaNavHost(
 ) {
     val navController = rememberNavController()
     val colors = PolinemaTheme.colors
+    val haptics = rememberHaptics()
+    val reducedMotion = LocalReducedMotion.current
     var sessionGeneration by remember { mutableIntStateOf(0) }
     val isLoggedIn = remember(sessionGeneration) { container.sessionStore.load() != null }
     val startDestination = remember { if (isLoggedIn) "dashboard" else "login" }
@@ -108,13 +152,23 @@ fun PolinemaNavHost(
     Scaffold(
         containerColor = colors.ground,
         bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(containerColor = colors.surfaceCard) {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) { it } + fadeIn(),
+                exit = slideOutVertically(tween(PolinemaMotion.SHORT)) { it } + fadeOut(),
+            ) {
+                val barShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                NavigationBar(
+                    containerColor = colors.surfaceCard,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.warmShadow(barShape, 0.8f).clip(barShape),
+                ) {
                     BOTTOM_TABS.forEach { tab ->
                         val selected = currentRoute == tab.route
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
+                                if (!selected) haptics.tick()
                                 navController.navigate(tab.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
                                         saveState = true
@@ -123,8 +177,8 @@ fun PolinemaNavHost(
                                     restoreState = true
                                 }
                             },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
+                            icon = { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null) },
+                            label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = colors.primaryBlue,
                                 selectedTextColor = colors.primaryBlue,
@@ -143,11 +197,17 @@ fun PolinemaNavHost(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            SharedTransitionLayout {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
+                enterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) },
+                exitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(PolinemaMotion.SHORT)) },
+                popEnterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) },
+                popExitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(PolinemaMotion.SHORT)) },
             ) {
-                composable("login") {
+                screen("login") {
                     val loginVm = remember(sessionGeneration) { LoginViewModel(container) }
                     LoginScreen(
                         viewModel = loginVm,
@@ -161,7 +221,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable("dashboard") {
+                screen("dashboard") {
                     DashboardScreen(
                         viewModel = dashboardVm,
                         onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
@@ -176,24 +236,29 @@ fun PolinemaNavHost(
                             }
                         },
                         onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
+                        onOpenProfile = { navController.navigate("more") {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        } },
                     )
                 }
 
-                composable("tasks") {
+                screen("tasks") {
                     TasksScreen(
                         viewModel = tasksVm,
                         onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
                     )
                 }
 
-                composable("courses") {
+                screen("courses") {
                     CoursesScreen(
                         viewModel = coursesVm,
                         onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
                     )
                 }
 
-                composable("more") {
+                screen("more") {
                     val user = container.sessionStore.load()?.user
                     MoreMenuScreen(
                         studentName = user?.name.orEmpty(),
@@ -207,7 +272,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable(
+                screen(
                     route = "course/{courseId}",
                     arguments = listOf(navArgument("courseId") { type = NavType.StringType }),
                 ) { entry ->
@@ -221,7 +286,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable(
+                screen(
                     route = "assignment/{cmid}",
                     arguments = listOf(navArgument("cmid") { type = NavType.StringType }),
                 ) { entry ->
@@ -234,7 +299,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable(
+                screen(
                     route = "viewer?path={path}&name={name}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "" },
@@ -248,14 +313,14 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable("grades") {
+                screen("grades") {
                     GradesScreen(
                         viewModel = gradesVm,
                         onBack = { navController.popBackStack() },
                     )
                 }
 
-                composable("chat") {
+                screen("chat") {
                     ChatListScreen(
                         viewModel = chatVm,
                         onBack = { navController.popBackStack() },
@@ -265,7 +330,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable(
+                screen(
                     route = "chat/{convId}?title={title}",
                     arguments = listOf(
                         navArgument("convId") { type = NavType.LongType },
@@ -282,7 +347,7 @@ fun PolinemaNavHost(
                     )
                 }
 
-                composable("settings") {
+                screen("settings") {
                     SettingsScreen(
                         viewModel = settingsVm,
                         onBack = { navController.popBackStack() },
@@ -294,6 +359,8 @@ fun PolinemaNavHost(
                         },
                     )
                 }
+            }
+            }
             }
         }
     }

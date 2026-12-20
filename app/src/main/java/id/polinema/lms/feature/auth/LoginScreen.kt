@@ -1,10 +1,19 @@
 package id.polinema.lms.feature.auth
 
+import id.polinema.lms.R
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
+import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.components.CardShape
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,26 +94,41 @@ fun LoginScreen(
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .warmShadow(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(colors.primaryBlue),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size(108.dp),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
         Text(
-            text = "PolinemaLMS",
-            style = MaterialTheme.typography.headlineSmall,
+            text = "Tugas kuliah, tanpa kelewatan.",
+            style = MaterialTheme.typography.headlineLarge,
             color = colors.textPrimary,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Masuk sekali menggunakan akun SiAkad untuk memantau tugas, materi, nilai, dan pengingat deadline langsung di HP Anda.",
-            style = MaterialTheme.typography.bodyMedium,
+            text = "Masuk sekali dengan akun SiAkad. Tugas, materi, nilai, dan pengingat deadline langsung ada di HP-mu.",
+            style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(28.dp))
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = CardShape,
             color = colors.surfaceCard,
-            border = BorderStroke(1.dp, colors.hairline),
+            modifier = Modifier.warmShadow(),
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 OutlinedTextField(
                     value = state.nim,
                     onValueChange = viewModel::updateNim,
@@ -146,7 +170,7 @@ fun LoginScreen(
                 if (state.errorMessage != null) {
                     Spacer(Modifier.height(12.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = colors.dangerBg,
                     ) {
                         Text(
@@ -165,14 +189,14 @@ fun LoginScreen(
                 Button(
                     onClick = viewModel::submitLogin,
                     enabled = !state.isLoading,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primaryBlue,
                         contentColor = colors.onPrimaryBlue,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 50.dp),
+                        .defaultMinSize(minHeight = 52.dp),
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
@@ -181,7 +205,7 @@ fun LoginScreen(
                             color = colors.onPrimaryBlue,
                         )
                     } else {
-                        Text("Masuk dengan SiAkad", style = MaterialTheme.typography.labelMedium)
+                        Text("Masuk dengan SiAkad", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -190,17 +214,17 @@ fun LoginScreen(
         Spacer(Modifier.height(16.dp))
 
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             color = colors.surfaceSubtle,
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Row(modifier = Modifier.padding(14.dp)) {
                 Icon(
                     imageVector = Icons.Outlined.Lock,
                     contentDescription = null,
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = "Password hanya dipakai sekali untuk memverifikasi SiAkad dan tidak pernah disimpan. Sesi SPADA/Moodle diperbarui otomatis di perangkat Anda.",
                     style = MaterialTheme.typography.bodySmall,
