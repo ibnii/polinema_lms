@@ -119,11 +119,19 @@ object CourseFilter {
         return !isBlocked
     }
 
+    /** Kata sambung yang tidak ikut disingkat (mis. "Desain dan Pemrograman Web" -> "DPW"). */
+    private val CODE_STOPWORDS = setOf(
+        "dan", "di", "ke", "dari", "untuk", "yang", "pada", "dengan", "atau", "serta",
+        "and", "of", "the", "for", "in", "to", "&",
+    )
+
     fun shortCourseCode(courseTitle: String): String {
         val base = cleanCourseName(courseTitle).substringBefore(" - ").trim()
-        val words = base.split(Regex("""\s+""")).filter { it.length > 2 || it.any(Char::isDigit) }
+        val words = base.split(Regex("""\s+"""))
+            .filter { it.lowercase(Locale.ROOT) !in CODE_STOPWORDS }
+            .filter { it.length > 2 || it.any(Char::isDigit) }
         return when {
-            words.size >= 2 -> words.take(3).joinToString("") { it.first().uppercaseChar().toString() }
+            words.size >= 2 -> words.take(4).joinToString("") { it.first().uppercaseChar().toString() }
             base.length >= 4 -> base.take(4).uppercase(Locale.ROOT)
             else -> base.uppercase(Locale.ROOT).ifBlank { "MK" }
         }

@@ -25,4 +25,12 @@ class CourseFilterTest {
         assertFalse(CourseFilter.isClassAllowed("You belong to TI-2A", "TI 2G", isBlocked = false))
         assertTrue(CourseFilter.isClassAllowed("You belong to TI-2G", "TI 2G", isBlocked = false))
     }
+
+    @Test
+    fun shortCourseCodeSkipsConjunctions() {
+        assertEquals("DPW", CourseFilter.shortCourseCode("Desain dan Pemrograman Web"))
+        assertEquals("BDL", CourseFilter.shortCourseCode("Basis Data Lanjut"))
+        assertEquals("BI2", CourseFilter.shortCourseCode("Bahasa Inggris 2"))
+        assertEquals("PPBO", CourseFilter.shortCourseCode("Praktikum Pemrograman Berbasis Objek"))
+    }
 }
