@@ -31,11 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -249,11 +250,10 @@ fun AllClearCard(modifier: Modifier = Modifier, submittedThisWeek: Int) {
 // --------------------------------------------------------------------------------- kartu tugas
 
 /**
- * Kartu tugas satu-ide. Gestur: geser ke kanan = buka di Moodle, geser ke kiri = sembunyikan
- * (bila [onHide] ada), tekan-tahan = pratinjau cepat. Aksi yang sama tersedia sebagai custom
- * accessibility action sehingga tidak bergantung pada gestur.
+ * Kartu tugas satu-ide. Tekan = buka detail, tekan-tahan = pratinjau cepat (berisi "Buka di Moodle").
+ * Tidak ada gestur geser agar tidak bertabrakan dengan geser antar halaman; menyembunyikan
+ * dilakukan lewat tombol mata di pojok kartu. Tugas tersembunyi tetap tampil, hanya diredupkan.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskCard(
     task: TaskEntity,
@@ -262,81 +262,36 @@ fun TaskCard(
     isNew: Boolean = false,
     onPreview: (() -> Unit)? = null,
     onOpenInMoodle: (() -> Unit)? = null,
-    onHide: (() -> Unit)? = null,
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
 ) {
-    val colors = PolinemaTheme.colors
     val haptics = rememberHaptics()
     val now by rememberLiveNow(task.deadlineEpochMs)
     val countdown = DateUtils.formatCountdownLabel(task.deadlineEpochMs, now)
-
-    val state = rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
-    var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(state.targetValue) {
-        val reached = state.targetValue != SwipeToDismissBoxValue.Settled
-        if (reached && !armed) haptics.threshold()
-        armed = reached
-    }
-
-    val card = @Composable {
-        TaskCardBody(task, now, countdown, isNew, onOpen, onPreview?.let { p -> { haptics.longPress(); p() } })
-    }
-
-    if (onOpenInMoodle == null && onHide == null) {
-        Box(modifier.sharedTaskBounds(task.cmid)) { card() }
-        return
-    }
-
-    SwipeToDismissBox(
-        state = state,
-        modifier = modifier
+    Box(
+        modifier
             .sharedTaskBounds(task.cmid)
             .semantics {
-                customActions = buildList {
-                    onOpenInMoodle?.let { add(CustomAccessibilityAction("Buka di Moodle") { it(); true }) }
-                    onHide?.let { add(CustomAccessibilityAction("Sembunyikan tugas") { it(); true }) }
-                    onPreview?.let { add(CustomAccessibilityAction("Pratinjau cepat") { it(); true }) }
+                if (onOpenInMoodle != null || onPreview != null) {
+                    customActions = buildList {
+                        onOpenInMoodle?.let { add(CustomAccessibilityAction("Buka di Moodle") { it(); true }) }
+                        onPreview?.let { add(CustomAccessibilityAction("Pratinjau cepat") { it(); true }) }
+                    }
                 }
             },
-        enableDismissFromStartToEnd = onOpenInMoodle != null,
-        enableDismissFromEndToStart = onHide != null,
-        onDismiss = { direction ->
-            when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    haptics.confirm()
-                    onOpenInMoodle?.invoke()
-                    scope.launch { state.reset() }
-                }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    haptics.confirm()
-                    onHide?.invoke()
-                }
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-        },
-        backgroundContent = {
-            val dir = state.dismissDirection
-            val (bg, fg, label, icon) = when (dir) {
-                SwipeToDismissBoxValue.StartToEnd -> Quad(colors.primarySoftBg, colors.primarySoftFg, "Buka di Moodle", Icons.AutoMirrored.Outlined.OpenInNew)
-                SwipeToDismissBoxValue.EndToStart -> Quad(colors.surfaceSubtle, colors.textSecondary, "Sembunyikan", Icons.Outlined.VisibilityOff)
-                else -> Quad(colors.ground, colors.ground, "", null)
-            }
-            Row(
-                modifier = Modifier.fillMaxSize().clip(CardShape).background(bg).padding(horizontal = 22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (dir == SwipeToDismissBoxValue.EndToStart) Arrangement.End else Arrangement.Start,
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = fg)
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
-                }
-            }
-        },
-    ) { card() }
+    ) {
+        TaskCardBody(
+            task = task,
+            now = now,
+            countdown = countdown,
+            isNew = isNew,
+            onOpen = onOpen,
+            onLongPress = onPreview?.let { p -> { haptics.longPress(); p() } },
+            isHidden = isHidden,
+            onToggleHidden = onToggleHidden?.let { t -> { haptics.confirm(); t() } },
+        )
+    }
 }
-
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
 @Composable
 private fun TaskCardBody(
@@ -346,8 +301,17 @@ private fun TaskCardBody(
     isNew: Boolean,
     onOpen: () -> Unit,
     onLongPress: (() -> Unit)?,
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
 ) {
     val colors = PolinemaTheme.colors
+    val reduced = LocalReducedMotion.current
+    // Tugas tersembunyi diredupkan (bukan dihilangkan); tombol mata tetap terang agar mudah ditemukan.
+    val dim by animateFloatAsState(
+        targetValue = if (isHidden) 0.45f else 1f,
+        animationSpec = if (reduced) snap() else tween(PolinemaMotion.MEDIUM),
+        label = "hiddenDim",
+    )
     val deadlineColor = when {
         task.status == TaskStatus.SUBMITTED -> colors.textSecondary
         countdown.urgency == UrgencyLevel.OVERDUE || countdown.urgency == UrgencyLevel.CRITICAL -> colors.dangerFg
@@ -356,35 +320,52 @@ private fun TaskCardBody(
     }
     WarmCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen, onLongClick = onLongPress, contentPadding = Dp4.Compact) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CourseTag(task.courseTitle, modifier = Modifier.weight(1f).padding(end = 8.dp))
-            StatusPill(status = task.status, urgency = countdown.urgency, relativeCountdown = countdown.relativeLabel, isNew = isNew)
+            Row(Modifier.weight(1f).alpha(dim), verticalAlignment = Alignment.CenterVertically) {
+                CourseTag(task.courseTitle, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                StatusPill(status = task.status, urgency = countdown.urgency, relativeCountdown = countdown.relativeLabel, isNew = isNew)
+            }
+            if (onToggleHidden != null) {
+                IconButton(
+                    onClick = onToggleHidden,
+                    modifier = Modifier.padding(start = 4.dp).size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        contentDescription = if (isHidden) "Tampilkan lagi tugas ini" else "Sembunyikan tugas ini",
+                        tint = if (isHidden) colors.primaryBlue else colors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = task.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = deadlineColor, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
+        Column(Modifier.alpha(dim)) {
             Text(
-                text = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
-                color = deadlineColor,
-                maxLines = 1,
+                text = task.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (!task.meetingTitle.isBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = deadlineColor, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = " · ${task.meetingTitle}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
+                    text = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
+                    color = deadlineColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
+                if (!task.meetingTitle.isBlank()) {
+                    Text(
+                        text = " · ${task.meetingTitle}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

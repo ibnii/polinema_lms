@@ -70,7 +70,8 @@ data class TasksUiState(
     val errorMessage: String? = null,
     val tabCounts: Map<TaskFilterTab, Int> = emptyMap(),
     val hiddenCount: Int = 0,
-    val showHidden: Boolean = false,
+    /** cmid tugas yang disembunyikan pengguna; tetap ditampilkan tetapi diredupkan. */
+    val hiddenCmids: Set<String> = emptySet(),
     val initialSeedAtMs: Long? = null,
     val hasLoaded: Boolean = false,
 )
@@ -79,7 +80,6 @@ private data class FilterInputs(
     val tab: TaskFilterTab,
     val query: String,
     val hideWrongClass: Boolean,
-    val showHidden: Boolean,
 )
 
 class TasksViewModel(
@@ -95,8 +95,7 @@ class TasksViewModel(
     private val refreshing = MutableStateFlow(false)
     private val errorMsg = MutableStateFlow<String?>(null)
 
-    private val showHidden = MutableStateFlow(false)
-    private val filterInputs = combine(selectedTab, query, hideWrongClass, showHidden) { t, q, h, sh -> FilterInputs(t, q, h, sh) }
+    private val filterInputs = combine(selectedTab, query, hideWrongClass) { t, q, h -> FilterInputs(t, q, h) }
     private val metaInputs = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
@@ -110,7 +109,7 @@ class TasksViewModel(
         errorMsg,
     ) { all, meta, inputs, isSyncing, err ->
         val (seedAtMs, hiddenSet) = meta
-        val visible = if (inputs.showHidden) all else all.filter { it.cmid !in hiddenSet }
+        val visible = all
         val now = System.currentTimeMillis()
         TasksUiState(
             selectedTab = inputs.tab,
@@ -125,7 +124,7 @@ class TasksViewModel(
                 TasksFilterEngine.filter(visible, tab, "", inputs.hideWrongClass, initialSeedAtMs = seedAtMs, nowMs = now).size
             },
             hiddenCount = all.count { it.cmid in hiddenSet },
-            showHidden = inputs.showHidden,
+            hiddenCmids = hiddenSet,
             initialSeedAtMs = seedAtMs,
             hasLoaded = true,
         )
@@ -137,10 +136,6 @@ class TasksViewModel(
 
     fun updateQuery(value: String) {
         query.value = value
-    }
-
-    fun toggleShowHidden() {
-        showHidden.value = !showHidden.value
     }
 
     fun setHidden(cmid: String, hidden: Boolean) {

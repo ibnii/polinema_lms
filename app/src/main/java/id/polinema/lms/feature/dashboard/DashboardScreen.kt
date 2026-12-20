@@ -40,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -80,6 +81,7 @@ import id.polinema.lms.core.ui.components.warmShadow
 import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -105,10 +107,18 @@ fun DashboardScreen(
     val openInMoodle: (TaskEntity) -> Unit = { task ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.moodleUrlFor(task)))) }
     }
-    val hide: (TaskEntity) -> Unit = { task ->
-        viewModel.setHidden(task.cmid, true)
-        scope.launch {
-            val res = snackbar.showSnackbar("\"${task.title}\" disembunyikan", actionLabel = "Urungkan", withDismissAction = true)
+    var undoJob by remember { mutableStateOf<Job?>(null) }
+    val setHidden: (TaskEntity, Boolean) -> Unit = { task, hide ->
+        viewModel.setHidden(task.cmid, hide)
+        // Satu snackbar sekaligus: job lama dibatalkan sehingga snackbar sebelumnya langsung tertutup.
+        undoJob?.cancel()
+        undoJob = if (!hide) null else scope.launch {
+            val res = snackbar.showSnackbar(
+                message = "\"${task.title}\" disembunyikan",
+                actionLabel = "Urungkan",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short,
+            )
             if (res == SnackbarResult.ActionPerformed) viewModel.setHidden(task.cmid, false)
         }
     }
@@ -214,7 +224,7 @@ fun DashboardScreen(
                     }
                 }
 
-                if (state.overdue.isNotEmpty()) {
+                if (state.overdue.isNotEmpty() || state.hiddenOverdue.isNotEmpty()) {
                     item(key = "overdueHeader") {
                         val rotation by animateFloatAsState(if (overdueOpen) 180f else 0f, tween(PolinemaMotion.MEDIUM), label = "chev")
                         Row(
@@ -260,7 +270,7 @@ fun DashboardScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
-                                    "Geser ke kiri untuk menyembunyikan tugas lama.",
+                                    "Ketuk ikon mata untuk menyembunyikan tugas lama atau menampilkannya lagi.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary,
                                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -272,7 +282,19 @@ fun DashboardScreen(
                                             onOpen = { onOpenTask(task.cmid) },
                                             onPreview = { preview = task },
                                             onOpenInMoodle = { openInMoodle(task) },
-                                            onHide = { hide(task) },
+                                            onToggleHidden = { setHidden(task, true) },
+                                        )
+                                    }
+                                }
+                                state.hiddenOverdue.forEach { task ->
+                                    androidx.compose.runtime.key("h_${task.cmid}") {
+                                        TaskCard(
+                                            task = task,
+                                            onOpen = { onOpenTask(task.cmid) },
+                                            onPreview = { preview = task },
+                                            onOpenInMoodle = { openInMoodle(task) },
+                                            isHidden = true,
+                                            onToggleHidden = { setHidden(task, false) },
                                         )
                                     }
                                 }

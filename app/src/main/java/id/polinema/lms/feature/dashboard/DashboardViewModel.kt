@@ -33,6 +33,8 @@ data class DashboardMetrics(
     val upcoming: List<TaskEntity> = emptyList(),
     /** Tugas belum final yang deadline-nya sudah lewat (tidak termasuk yang disembunyikan). */
     val overdue: List<TaskEntity> = emptyList(),
+    /** Tugas terlewat yang disembunyikan pengguna: tetap ditampilkan (redup), tidak ikut dihitung. */
+    val hiddenOverdue: List<TaskEntity> = emptyList(),
     val draftCount: Int = 0,
     val waitingCount: Int = 0,
 )
@@ -66,6 +68,12 @@ object DashboardMetricsCalculator {
         val overdue = active
             .filter { (it.deadlineEpochMs ?: Long.MAX_VALUE) <= nowMs }
             .sortedByDescending { it.deadlineEpochMs }
+        val hiddenOverdue = tasks
+            .filter {
+                !it.isWrongClass && it.cmid in hiddenCmids && it.status != TaskStatus.SUBMITTED &&
+                    (it.deadlineEpochMs ?: Long.MAX_VALUE) <= nowMs
+            }
+            .sortedByDescending { it.deadlineEpochMs }
 
         return DashboardMetrics(
             currentWeek = week,
@@ -77,6 +85,7 @@ object DashboardMetricsCalculator {
             nextUp = future.firstOrNull(),
             upcoming = future.drop(1).take(6),
             overdue = overdue,
+            hiddenOverdue = hiddenOverdue,
             draftCount = active.count { it.status == TaskStatus.DRAFT },
             waitingCount = future.size,
         )
@@ -99,6 +108,7 @@ data class DashboardUiState(
     val nextUp: TaskEntity? = null,
     val upcoming: List<TaskEntity> = emptyList(),
     val overdue: List<TaskEntity> = emptyList(),
+    val hiddenOverdue: List<TaskEntity> = emptyList(),
     val draftCount: Int = 0,
     val waitingCount: Int = 0,
     val hasLoaded: Boolean = false,
@@ -160,6 +170,7 @@ class DashboardViewModel(
             nextUp = metrics.nextUp,
             upcoming = metrics.upcoming,
             overdue = metrics.overdue,
+            hiddenOverdue = metrics.hiddenOverdue,
             draftCount = metrics.draftCount,
             waitingCount = metrics.waitingCount,
             hasLoaded = true,

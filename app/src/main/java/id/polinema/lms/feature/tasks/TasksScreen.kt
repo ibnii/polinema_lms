@@ -44,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -80,6 +81,7 @@ import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
 import id.polinema.lms.feature.dashboard.DashboardMetricsCalculator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,10 +102,20 @@ fun TasksScreen(
     val openInMoodle: (TaskEntity) -> Unit = { task ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.moodleUrlFor(task)))) }
     }
-    val hide: (TaskEntity) -> Unit = { task ->
-        viewModel.setHidden(task.cmid, true)
-        scope.launch {
-            val res = snackbar.showSnackbar("\"${task.title}\" disembunyikan", actionLabel = "Urungkan", withDismissAction = true)
+    var undoJob by remember { mutableStateOf<Job?>(null) }
+    val toggleHidden: (TaskEntity) -> Unit = { task ->
+        val hide = task.cmid !in state.hiddenCmids
+        viewModel.setHidden(task.cmid, hide)
+        // Hanya satu snackbar sekaligus: membatalkan job lama langsung menutup snackbar sebelumnya,
+        // jadi tidak ada antrean yang muncul bergantian setelah tombol silang ditekan.
+        undoJob?.cancel()
+        undoJob = if (!hide) null else scope.launch {
+            val res = snackbar.showSnackbar(
+                message = "\"${task.title}\" disembunyikan",
+                actionLabel = "Urungkan",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short,
+            )
             if (res == SnackbarResult.ActionPerformed) viewModel.setHidden(task.cmid, false)
         }
     }
@@ -166,7 +178,7 @@ fun TasksScreen(
                         }
                     }
 
-                    if (state.hiddenWrongClassCount > 0 || state.hiddenCount > 0) {
+                    if (state.hiddenWrongClassCount > 0) {
                         item(key = "toggles") {
                             WarmCard(contentPadding = Dp4(16.dp, 6.dp)) {
                                 if (state.hiddenWrongClassCount > 0) {
@@ -175,15 +187,6 @@ fun TasksScreen(
                                         body = "${state.hiddenWrongClassCount} tugas kelas paralel",
                                         checked = state.hideWrongClass,
                                         onToggle = viewModel::toggleHideWrongClass,
-                                    )
-                                }
-                                if (state.hiddenCount > 0) {
-                                    ToggleRow(
-                                        title = "Tampilkan yang disembunyikan",
-                                        body = "${state.hiddenCount} tugas kamu sembunyikan",
-                                        checked = state.showHidden,
-                                        onToggle = viewModel::toggleShowHidden,
-                                        icon = if (state.showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                                     )
                                 }
                             }
@@ -215,8 +218,13 @@ fun TasksScreen(
                         val (overdue, current) = state.items.partition {
                             it.status != TaskStatus.SUBMITTED && (it.deadlineEpochMs ?: Long.MAX_VALUE) <= now
                         }
+                        // Tugas tersembunyi turun ke bawah (diredupkan), sisanya urut deadline.
                         val ordered = current.sortedWith(
-                            compareBy<TaskEntity>({ if (it.status == TaskStatus.SUBMITTED) 1 else 0 }, { it.deadlineEpochMs ?: Long.MAX_VALUE }),
+                            compareBy<TaskEntity>(
+                                { if (it.cmid in state.hiddenCmids) 1 else 0 },
+                                { if (it.status == TaskStatus.SUBMITTED) 1 else 0 },
+                                { it.deadlineEpochMs ?: Long.MAX_VALUE },
+                            ),
                         )
                         itemsIndexed(ordered, key = { _, t -> t.cmid }) { index, task ->
                             TaskCard(
@@ -225,7 +233,8 @@ fun TasksScreen(
                                 isNew = DashboardMetricsCalculator.isNewlyDetected(task, state.initialSeedAtMs, now),
                                 onPreview = { preview = task },
                                 onOpenInMoodle = { openInMoodle(task) },
-                                onHide = { hide(task) },
+                                isHidden = task.cmid in state.hiddenCmids,
+                                onToggleHidden = { toggleHidden(task) },
                                 modifier = Modifier.animateItem().staggeredEntrance(index, state.selectedTab to task.cmid),
                             )
                         }
@@ -237,13 +246,14 @@ fun TasksScreen(
                                 }
                             }
                             if (overdueOpen) {
-                                itemsIndexed(overdue.sortedByDescending { it.deadlineEpochMs }, key = { _, t -> "od_${t.cmid}" }) { index, task ->
+                                itemsIndexed(overdue.sortedWith(compareBy<TaskEntity>({ if (it.cmid in state.hiddenCmids) 1 else 0 }, { -(it.deadlineEpochMs ?: 0L) })), key = { _, t -> "od_${t.cmid}" }) { index, task ->
                                     TaskCard(
                                         task = task,
                                         onOpen = { onOpenTask(task.cmid) },
                                         onPreview = { preview = task },
                                         onOpenInMoodle = { openInMoodle(task) },
-                                        onHide = { hide(task) },
+                                        isHidden = task.cmid in state.hiddenCmids,
+                                        onToggleHidden = { toggleHidden(task) },
                                         modifier = Modifier.animateItem().staggeredEntrance(index, "od" to task.cmid),
                                     )
                                 }
@@ -380,7 +390,7 @@ private fun OverdueHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text("Terlewat", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Text("Geser ke kiri untuk menyembunyikan tugas lama", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            Text("Ketuk ikon mata untuk menyembunyikan tugas lama", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Text(
             "$count",

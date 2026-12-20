@@ -31,6 +31,26 @@ class DashboardViewModelTest {
     }
 
     @Test
+    fun hiddenOverdueTasksStayVisibleButAreNotCounted() {
+        val now = DateUtils.parseIndonesianDateEpochMs("20 Desember 2026 16:00")!!
+        val tasks = listOf(
+            task("1", TaskStatus.PENDING, deadlineMs = now - 3_600_000L, firstSeenAt = now - 10_000L),
+            task("2", TaskStatus.PENDING, deadlineMs = now - 7_200_000L, firstSeenAt = now - 10_000L),
+        )
+
+        val metrics = DashboardMetricsCalculator.compute(
+            tasks = tasks,
+            manualWeek = null,
+            nowMs = now,
+            hiddenCmids = setOf("2"),
+        )
+
+        assertEquals(listOf("1"), metrics.overdue.map { it.cmid })
+        assertEquals(listOf("2"), metrics.hiddenOverdue.map { it.cmid })
+        assertEquals(1, metrics.dueTodayOrOverdueCount)
+    }
+
+    @Test
     fun seededTasksFromInitialLoginAreNotCountedAsNewTasks() {
         val seedTime = DateUtils.parseIndonesianDateEpochMs("20 Desember 2026 15:00")!!
         val now = seedTime + 60_000L
