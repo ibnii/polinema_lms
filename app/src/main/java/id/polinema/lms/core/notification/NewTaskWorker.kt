@@ -35,7 +35,7 @@ class NewTaskWorker(
                 NotificationHelper(applicationContext).notifyNewTasks(summary.newTasks)
             }
             val allTasks = provider.database().taskDao().getAllOnce()
-            provider.deadlineScheduler().rescheduleAll(allTasks, sessionStore.getReminderThresholds())
+            provider.deadlineScheduler().rescheduleAll(allTasks, sessionStore.getReminderOffsetsMinutes())
             if (failures > 0) meta.putValue(SyncBackoffPolicy.KEY_FAIL_COUNT, "0", now)
             Result.success()
         } catch (e: CancellationException) {

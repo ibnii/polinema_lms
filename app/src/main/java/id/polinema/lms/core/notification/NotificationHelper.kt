@@ -1,6 +1,7 @@
 package id.polinema.lms.core.notification
 
 import android.Manifest
+import id.polinema.lms.core.model.ReminderRules
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -84,11 +85,7 @@ class NotificationHelper(private val context: Context) {
         if (!hasNotificationPermission()) return
         ensureChannels()
         val countdown = DateUtils.formatCountdownLabel(task.deadlineEpochMs)
-        val label = when {
-            minutesLeft <= 30 -> "$minutesLeft menit lagi"
-            minutesLeft <= 60 -> "Kurang dari 1 jam lagi"
-            else -> "${minutesLeft / 60} jam menuju deadline"
-        }
+        val label = "${ReminderRules.durationLabel(minutesLeft)} menuju deadline"
         val notif = NotificationCompat.Builder(context, CHANNEL_DEADLINE_ALERTS)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("$label · ${task.courseTitle}")

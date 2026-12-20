@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 data class PlannedReminder(
     val cmid: String,
-    /** Jarak pengingat sebelum deadline, dalam menit (60 = H-1 jam, 30 = H-30 menit). */
+    /** Jarak pengingat sebelum deadline, dalam menit (1440 = H-24 jam, 30 = H-30 menit). */
     val offsetMinutes: Int,
     val triggerAtMs: Long,
     val delayMs: Long,
@@ -28,9 +28,9 @@ data class PlannedReminder(
 }
 
 /**
- * Penjadwal pengingat deadline dua lapis:
- * 1. WorkManager untuk semua ambang (aman tanpa izin khusus; bisa tertunda di Doze).
- * 2. Alarm presisi (`setExactAndAllowWhileIdle`) untuk H-1 jam & H-30 menit bila izin
+ * Penjadwal pengingat deadline dua lapis, memakai jarak pengingat yang diatur pengguna:
+ * 1. WorkManager untuk semua pengingat (aman tanpa izin khusus; bisa tertunda di Doze).
+ * 2. Alarm presisi (`setExactAndAllowWhileIdle`) untuk pengingat ≤ 1 jam sebelum deadline bila izin
  *    `SCHEDULE_EXACT_ALARM` tersedia. Notifikasi ganda dicegah [DeadlineNotifier] lewat log.
  */
 class DeadlineReminderScheduler(
@@ -38,16 +38,14 @@ class DeadlineReminderScheduler(
     private val exactAlarms: ExactAlarmScheduler = ExactAlarmScheduler(context),
 ) {
 
-    fun rescheduleAll(tasks: List<TaskEntity>, thresholdsHours: Set<Int>, nowMs: Long = System.currentTimeMillis()) {
+    fun rescheduleAll(tasks: List<TaskEntity>, offsetsMinutes: Set<Int>, nowMs: Long = System.currentTimeMillis()) {
         val wm = WorkManager.getInstance(context)
         cancelAll()
 
         val exactAllowed = exactAlarms.canScheduleExact()
-        val planned = computeReminders(tasks, thresholdsHours, nowMs, includeFinalCall = exactAllowed)
+        val planned = computeReminders(tasks, offsetsMinutes, nowMs)
         for (item in planned) {
             if (exactAllowed && item.isLastCall) exactAlarms.schedule(item)
-            // H-30 menit hanya berarti bila presisi; lewati di WorkManager.
-            if (item.offsetMinutes < 60) continue
 
             val input = Data.Builder()
                 .putString(DeadlineAlarmWorker.KEY_CMID, item.cmid)
@@ -78,16 +76,13 @@ class DeadlineReminderScheduler(
 
     companion object {
         const val TAG_DEADLINE = "polinema_deadline_reminders"
-        const val FINAL_CALL_MINUTES = 30
 
         fun computeReminders(
             tasks: List<TaskEntity>,
-            thresholdsHours: Set<Int>,
+            offsetsMinutes: Set<Int>,
             nowMs: Long = System.currentTimeMillis(),
-            includeFinalCall: Boolean = false,
         ): List<PlannedReminder> {
-            val offsets = thresholdsHours.filter { it > 0 }.map { it * 60 }.toMutableSet()
-            if (includeFinalCall) offsets += FINAL_CALL_MINUTES
+            val offsets = offsetsMinutes.filter { it > 0 }
             val out = mutableListOf<PlannedReminder>()
             for (task in tasks) {
                 if (task.isWrongClass || task.status == TaskStatus.SUBMITTED) continue

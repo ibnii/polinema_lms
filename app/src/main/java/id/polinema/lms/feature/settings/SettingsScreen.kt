@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -31,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,13 +43,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.polinema.lms.core.model.ReminderRules
+import id.polinema.lms.core.ui.components.rememberHaptics
 import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.notification.ExactAlarmScheduler
 import id.polinema.lms.core.notification.OemBatteryGuide
@@ -59,6 +68,8 @@ fun SettingsScreen(
     val state by viewModel.state.collectAsState()
     val colors = PolinemaTheme.colors
     val context = LocalContext.current
+    val haptics = rememberHaptics()
+    var addDialogVisible by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -125,20 +136,63 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
-                    listOf(24 to "24 jam sebelum deadline", 6 to "6 jam sebelum deadline", 1 to "1 jam sebelum deadline").forEach { (h, label) ->
+                    Spacer(Modifier.height(4.dp))
+                    if (state.reminderRules.isEmpty()) {
+                        Text(
+                            text = "Belum ada pengingat. Tambahkan minimal satu agar deadline tidak terlewat.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.draftAmberFg,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    state.reminderRules.forEach { rule ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
-                                .clickable { viewModel.toggleReminderHour(h) },
+                                .clickable {
+                                    haptics.tick()
+                                    viewModel.toggleReminder(rule.offsetMinutes)
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
-                                checked = state.reminderHours.contains(h),
-                                onCheckedChange = { viewModel.toggleReminderHour(h) },
+                                checked = rule.enabled,
+                                onCheckedChange = {
+                                    haptics.tick()
+                                    viewModel.toggleReminder(rule.offsetMinutes)
+                                },
                             )
-                            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                            Text(
+                                text = "${ReminderRules.durationLabel(rule.offsetMinutes)} sebelum deadline",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    haptics.confirm()
+                                    viewModel.removeReminder(rule.offsetMinutes)
+                                },
+                                modifier = Modifier.defaultMinSize(48.dp, 48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "Hapus pengingat ${ReminderRules.durationLabel(rule.offsetMinutes)}",
+                                    tint = colors.textSecondary,
+                                )
+                            }
                         }
+                    }
+                    val canAdd = state.reminderRules.size < ReminderRules.MAX_COUNT
+                    TextButton(
+                        onClick = { addDialogVisible = true },
+                        enabled = canAdd,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (canAdd) "Tambah pengingat" else "Maksimal ${ReminderRules.MAX_COUNT} pengingat")
                     }
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(
@@ -162,7 +216,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = if (exactGranted) {
-                            "Alarm presisi aktif: pengingat 1 jam & 30 menit sebelum deadline tepat waktu walau HP sedang hemat daya."
+                            "Alarm presisi aktif: pengingat 1 jam atau kurang sebelum deadline tetap tepat waktu walau HP sedang hemat daya."
                         } else {
                             "Alarm presisi nonaktif: pengingat menit-menit terakhir bisa terlambat saat HP dalam mode hemat daya."
                         },
@@ -255,6 +309,13 @@ fun SettingsScreen(
         }
     }
 
+    if (addDialogVisible) {
+        AddReminderDialog(
+            onAdd = { minutes -> viewModel.addReminder(minutes).also { if (it == null) addDialogVisible = false } },
+            onDismiss = { addDialogVisible = false },
+        )
+    }
+
     if (state.confirmLogoutVisible) {
         AlertDialog(
             onDismissRequest = { viewModel.requestLogoutDialog(false) },
@@ -270,4 +331,77 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+private enum class ReminderUnit(val label: String, val minutes: Int) {
+    MINUTES("Menit", 1),
+    HOURS("Jam", 60),
+    DAYS("Hari", 24 * 60),
+}
+
+/** Dialog tambah pengingat: angka + satuan (menit/jam/hari) sebelum deadline. */
+@Composable
+private fun AddReminderDialog(
+    onAdd: (offsetMinutes: Int) -> String?,
+    onDismiss: () -> Unit,
+) {
+    val colors = PolinemaTheme.colors
+    val haptics = rememberHaptics()
+    var amount by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf(ReminderUnit.HOURS) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val value = amount.toIntOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tambah pengingat") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Ingatkan saya sebelum deadline:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { input ->
+                        amount = input.filter { it.isDigit() }.take(4)
+                        error = null
+                    },
+                    singleLine = true,
+                    placeholder = { Text("Contoh: 3") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReminderUnit.entries.forEach { option ->
+                        FilterChip(
+                            selected = unit == option,
+                            onClick = {
+                                unit = option
+                                error = null
+                            },
+                            label = { Text(option.label) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = value != null && value > 0,
+                onClick = {
+                    val minutes = (value ?: 0).toLong() * unit.minutes
+                    val result = onAdd(minutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                    if (result == null) haptics.confirm() else haptics.reject()
+                    error = result
+                },
+            ) { Text("Tambah") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        },
+    )
 }

@@ -90,7 +90,7 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 
 @Composable
 fun PolinemaLmsTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (themeMode) {

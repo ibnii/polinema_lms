@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import id.polinema.lms.core.model.ReminderRule
+import id.polinema.lms.core.model.ReminderRules
 import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.model.UserProfile
 import kotlinx.serialization.Serializable
@@ -32,16 +34,18 @@ interface SessionStore {
     fun save(creds: SessionCredentials)
     fun load(): SessionCredentials?
     fun clear()
-    fun getReminderThresholds(): Set<Int>
-    fun setReminderThresholds(hours: Set<Int>)
+    fun getReminderRules(): List<ReminderRule>
+    fun setReminderRules(rules: List<ReminderRule>)
+    /** Jarak (menit sebelum deadline) dari pengingat yang dicentang. */
+    fun getReminderOffsetsMinutes(): Set<Int> = ReminderRules.enabledOffsets(getReminderRules())
     fun getThemeMode(): ThemeMode
     fun setThemeMode(mode: ThemeMode)
 }
 
 class InMemorySessionStore : SessionStore {
     private var creds: SessionCredentials? = null
-    private var thresholds: Set<Int> = setOf(24, 6, 1)
-    private var theme: ThemeMode = ThemeMode.SYSTEM
+    private var reminderRules: List<ReminderRule> = ReminderRules.DEFAULT
+    private var theme: ThemeMode = ThemeMode.LIGHT
 
     override fun save(creds: SessionCredentials) {
         this.creds = creds
@@ -53,10 +57,10 @@ class InMemorySessionStore : SessionStore {
         creds = null
     }
 
-    override fun getReminderThresholds(): Set<Int> = thresholds
+    override fun getReminderRules(): List<ReminderRule> = reminderRules
 
-    override fun setReminderThresholds(hours: Set<Int>) {
-        thresholds = hours
+    override fun setReminderRules(rules: List<ReminderRule>) {
+        reminderRules = ReminderRules.normalize(rules)
     }
 
     override fun getThemeMode(): ThemeMode = theme
@@ -93,19 +97,26 @@ class SecureSessionStore(context: Context) : SessionStore {
         prefs.edit().remove(KEY_CREDS).apply()
     }
 
-    override fun getReminderThresholds(): Set<Int> {
-        val raw = prefs.getString(KEY_REMINDER_HOURS, null) ?: return setOf(24, 6, 1)
-        if (raw.isBlank()) return emptySet()
-        return raw.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+    override fun getReminderRules(): List<ReminderRule> {
+        prefs.getString(KEY_REMINDER_RULES, null)?.let { raw ->
+            return if (raw.isBlank()) emptyList() else ReminderRules.decode(raw)
+        }
+        // Format lama: daftar jam yang dicentang ("24,6,1"). Belum pernah diatur → bawaan (24 jam).
+        val legacy = prefs.getString(KEY_REMINDER_HOURS, null) ?: return ReminderRules.DEFAULT
+        val hours = legacy.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+        return ReminderRules.fromLegacyHours(hours)
     }
 
-    override fun setReminderThresholds(hours: Set<Int>) {
-        prefs.edit().putString(KEY_REMINDER_HOURS, hours.sortedDescending().joinToString(",")).apply()
+    override fun setReminderRules(rules: List<ReminderRule>) {
+        prefs.edit()
+            .putString(KEY_REMINDER_RULES, ReminderRules.encode(ReminderRules.normalize(rules)))
+            .remove(KEY_REMINDER_HOURS)
+            .apply()
     }
 
     override fun getThemeMode(): ThemeMode {
-        val raw = prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name)
-        return runCatching { ThemeMode.valueOf(raw ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM)
+        val raw = prefs.getString(KEY_THEME, null) ?: return ThemeMode.LIGHT
+        return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.LIGHT)
     }
 
     override fun setThemeMode(mode: ThemeMode) {
@@ -116,6 +127,7 @@ class SecureSessionStore(context: Context) : SessionStore {
         private const val PREFS_FILE = "polinema_secure_session"
         private const val KEY_CREDS = "session_creds"
         private const val KEY_REMINDER_HOURS = "reminder_hours"
+        private const val KEY_REMINDER_RULES = "reminder_rules"
         private const val KEY_THEME = "theme_mode"
     }
 }

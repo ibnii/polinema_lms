@@ -169,7 +169,7 @@ class TasksViewModel(
                 val allTasks = container.database.taskDao().getAllOnce()
                 container.deadlineScheduler.rescheduleAll(
                     allTasks,
-                    container.sessionStore.getReminderThresholds(),
+                    container.sessionStore.getReminderOffsetsMinutes(),
                 )
             } catch (e: CancellationException) {
                 throw e

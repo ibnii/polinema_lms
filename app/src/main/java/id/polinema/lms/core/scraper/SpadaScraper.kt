@@ -37,7 +37,7 @@ data class TaskTreeResult(
 class SpadaScraper(
     private val client: PolinemaHttpClient,
     private val spadaBaseUrl: String = SPADA_BASE_URL,
-    private val moodleBaseUrl: String = MOODLE_BASE_URL,
+    val moodleBaseUrl: String = MOODLE_BASE_URL,
 ) {
     private val spadaHost: String
         get() = spadaBaseUrl.toHttpUrlOrNull()?.host ?: "slc.polinema.ac.id"
@@ -76,12 +76,8 @@ class SpadaScraper(
 
         var moodleUserName: String? = null
         runCatching {
-            val moodleRes = client.get(moodleBaseUrl)
-            val doc = Jsoup.parse(moodleRes.body)
-            val extracted = doc.selectFirst(".usertext")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
-            if (!extracted.isNullOrBlank() && extracted.length >= 2) {
-                moodleUserName = extracted.uppercase(Locale.ROOT)
-            }
+            val moodleRes = client.followSoftRedirects(client.get(moodleBaseUrl))
+            moodleUserName = extractMoodleUserName(moodleRes.body)
         }
 
         val spadaCookie = client.cookieJar.exportHeaderForHost(
@@ -172,6 +168,22 @@ class SpadaScraper(
     companion object {
         const val SPADA_BASE_URL = "https://slc.polinema.ac.id/spada/"
         const val MOODLE_BASE_URL = "https://lmsslc.polinema.ac.id/"
+
+        /**
+         * Nama lengkap pengguna dari halaman Moodle yang sudah login (menu pengguna `.usertext`,
+         * cadangan: tautan profil di "Anda masuk sebagai …"). Huruf kapital, atau null bila tidak ada.
+         */
+        fun extractMoodleUserName(html: String): String? {
+            val doc = Jsoup.parse(html)
+            val candidates = listOfNotNull(
+                doc.selectFirst(".usermenu .usertext, .usertext")?.text(),
+                doc.selectFirst(".logininfo a[href*=/user/profile.php]")?.text(),
+            )
+            return candidates
+                .map { it.replace(Regex("""\s+"""), " ").replace(Regex("""\s*\(\d+\)\s*$"""), "").trim() }
+                .firstOrNull { it.length >= 2 }
+                ?.uppercase(Locale.ROOT)
+        }
         private const val TAG = "SpadaScraper"
         private val IDXPG_REGEX = Regex("""(?:(?:var|let|const)\s+|window\.)?IDXPG\s*=\s*['"]([^'"]+)['"]""")
         private val SPADA_HTML_HEADERS = mapOf(

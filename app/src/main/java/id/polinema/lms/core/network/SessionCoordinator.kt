@@ -41,10 +41,7 @@ class SessionCoordinator(
 
         return try {
             val established = spadaScraper.establishSpadaAndMoodleSession(result.profile)
-            val resolvedName = if (
-                result.profile.name.startsWith("MAHASISWA ${result.profile.nim}", ignoreCase = true) &&
-                !established.moodleUserName.isNullOrBlank()
-            ) {
+            val resolvedName = if (isFallbackName(result.profile) && !established.moodleUserName.isNullOrBlank()) {
                 established.moodleUserName
             } else {
                 result.profile.name
@@ -74,13 +71,34 @@ class SessionCoordinator(
             return@withLock current
         }
         val established = spadaScraper.establishSpadaAndMoodleSession(current.user)
+        val healedUser = if (isFallbackName(current.user) && !established.moodleUserName.isNullOrBlank()) {
+            current.user.copy(name = established.moodleUserName)
+        } else {
+            current.user
+        }
         val updated = current.copy(
+            user = healedUser,
             spadaCookie = established.spadaCookie.ifBlank { current.spadaCookie },
             moodleSession = established.moodleSession.ifBlank { current.moodleSession },
             lastAuthEpochMs = System.currentTimeMillis(),
         )
         sessionStore.save(updated)
         updated
+    }
+
+    /**
+     * Sama seperti `/api/auth/me` di web: bila nama tersimpan masih cadangan ("MAHASISWA <NIM>"),
+     * ambil nama asli dari menu pengguna Moodle lalu simpan. Mengembalikan profil terbaru.
+     */
+    suspend fun healProfileNameIfNeeded(): UserProfile? {
+        val saved = sessionStore.load() ?: return null
+        if (!isFallbackName(saved.user)) return saved.user
+        val html = fetchMoodleHtml(spadaScraper.moodleBaseUrl)
+        val name = SpadaScraper.extractMoodleUserName(html) ?: return saved.user
+        val latest = sessionStore.load() ?: return null
+        val healed = latest.copy(user = latest.user.copy(name = name))
+        sessionStore.save(healed)
+        return healed.user
     }
 
     suspend fun fetchMoodleResponse(
@@ -185,6 +203,10 @@ class SessionCoordinator(
     }
 
     companion object {
+        /** Nama cadangan SiAkad ("MAHASISWA <NIM>") atau kosong: belum ada nama asli. */
+        fun isFallbackName(user: UserProfile): Boolean =
+            user.name.isBlank() || user.name.trim().startsWith("MAHASISWA ${user.nim}", ignoreCase = true)
+
         fun isMoodleLoginRequired(res: HttpResponseData): Boolean {
             if (res.finalUrl.contains("/login/index.php", ignoreCase = true)) return true
             if (res.code == 401) return true

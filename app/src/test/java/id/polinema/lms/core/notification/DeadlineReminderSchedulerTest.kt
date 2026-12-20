@@ -33,7 +33,7 @@ class DeadlineReminderSchedulerTest {
 
         val planned = DeadlineReminderScheduler.computeReminders(
             tasks = tasks,
-            thresholdsHours = setOf(24, 6, 1),
+            offsetsMinutes = setOf(1440, 360, 60),
             nowMs = now,
         )
 
@@ -56,8 +56,8 @@ class DeadlineReminderSchedulerTest {
         val deadline = now + (30L * 60 * 60 * 1000)
         val tasks = listOf(entity("1", TaskStatus.PENDING, deadline, isWrongClass = false))
 
-        scheduler.rescheduleAll(tasks, setOf(24, 6), now)
-        scheduler.rescheduleAll(tasks, setOf(6), now)
+        scheduler.rescheduleAll(tasks, setOf(1440, 360), now)
+        scheduler.rescheduleAll(tasks, setOf(360), now)
 
         val allInfos = wm.getWorkInfosByTag(DeadlineReminderScheduler.TAG_DEADLINE).get()
         val activeNames = allInfos.filter { it.state == WorkInfo.State.ENQUEUED }

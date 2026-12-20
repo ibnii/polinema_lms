@@ -26,7 +26,7 @@ class RescheduleReceiver : BroadcastReceiver() {
                     if (store.load() == null) return@withTimeoutOrNull
                     NewTaskWorker.schedulePeriodic(context.applicationContext)
                     val tasks = provider.database().taskDao().getAllOnce()
-                    provider.deadlineScheduler().rescheduleAll(tasks, store.getReminderThresholds())
+                    provider.deadlineScheduler().rescheduleAll(tasks, store.getReminderOffsetsMinutes())
                 }
             } finally {
                 pending.finish()

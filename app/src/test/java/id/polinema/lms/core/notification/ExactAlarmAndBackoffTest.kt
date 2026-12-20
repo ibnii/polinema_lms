@@ -43,14 +43,15 @@ class ExactAlarmAndBackoffTest {
     )
 
     @Test
-    fun finalCallReminderOnlyPlannedWhenRequested() {
+    fun plansOnlyTheUserChosenOffsets() {
         val now = 0L
         val deadline = 10L * 60 * 60_000
-        val plain = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.PENDING, deadline)), setOf(6, 1), now)
-        assertEquals(listOf(360, 60), plain.map { it.offsetMinutes })
-        val withFinal = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.DRAFT, deadline)), setOf(6, 1), now, includeFinalCall = true)
-        assertEquals(listOf(360, 60, 30), withFinal.map { it.offsetMinutes })
-        assertEquals(listOf("due_1_6h", "due_1_1h", "due_1_30m"), withFinal.map { it.logKey })
+        val planned = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.DRAFT, deadline)), setOf(360, 60, 30), now)
+        assertEquals(listOf(360, 60, 30), planned.map { it.offsetMinutes })
+        assertEquals(listOf("due_1_6h", "due_1_1h", "due_1_30m"), planned.map { it.logKey })
+        // Tidak ada pengingat tambahan otomatis di luar pilihan pengguna.
+        val onlyHour = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.PENDING, deadline)), setOf(60), now)
+        assertEquals(listOf(60), onlyHour.map { it.offsetMinutes })
     }
 
     @Test
@@ -60,7 +61,7 @@ class ExactAlarmAndBackoffTest {
         val deadline = now + 10L * 60 * 60_000
         val scheduler = DeadlineReminderScheduler(ctx)
         // DRAFT tetap mendapat pengingat (kontrak visual Draft vs Final).
-        scheduler.rescheduleAll(listOf(task("7", TaskStatus.DRAFT, deadline)), setOf(6, 1), now)
+        scheduler.rescheduleAll(listOf(task("7", TaskStatus.DRAFT, deadline)), setOf(360, 60, 30), now)
 
         val scheduled = shadowOf(alarms).scheduledAlarms
         assertEquals(2, scheduled.size) // H-1 jam & H-30 menit
@@ -69,7 +70,7 @@ class ExactAlarmAndBackoffTest {
 
         val work = WorkManager.getInstance(ctx).getWorkInfosByTag(DeadlineReminderScheduler.TAG_DEADLINE).get()
             .filter { it.state == WorkInfo.State.ENQUEUED }
-        assertEquals(2, work.size) // 6h & 1h; 30 menit hanya lewat alarm presisi
+        assertEquals(3, work.size) // semua pengingat tetap punya cadangan WorkManager
 
         scheduler.cancelForTask("7")
         assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
@@ -79,7 +80,7 @@ class ExactAlarmAndBackoffTest {
     fun fallsBackToWorkManagerOnlyWhenExactAlarmDenied() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         val now = System.currentTimeMillis()
-        DeadlineReminderScheduler(ctx).rescheduleAll(listOf(task("8", TaskStatus.PENDING, now + 5L * 60 * 60_000)), setOf(1), now)
+        DeadlineReminderScheduler(ctx).rescheduleAll(listOf(task("8", TaskStatus.PENDING, now + 5L * 60 * 60_000)), setOf(60), now)
         assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
         val work = WorkManager.getInstance(ctx).getWorkInfosByTag(DeadlineReminderScheduler.TAG_DEADLINE).get()
         assertEquals(1, work.count { it.state == WorkInfo.State.ENQUEUED })
@@ -89,7 +90,7 @@ class ExactAlarmAndBackoffTest {
     fun submittedTaskGetsNoReminders() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         val now = System.currentTimeMillis()
-        DeadlineReminderScheduler(ctx).rescheduleAll(listOf(task("9", TaskStatus.SUBMITTED, now + 5L * 60 * 60_000)), setOf(1), now)
+        DeadlineReminderScheduler(ctx).rescheduleAll(listOf(task("9", TaskStatus.SUBMITTED, now + 5L * 60 * 60_000)), setOf(60), now)
         assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
     }
 

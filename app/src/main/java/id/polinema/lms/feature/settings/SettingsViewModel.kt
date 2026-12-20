@@ -6,6 +6,8 @@ import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.AppDatabase
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.TaskSyncEngine
+import id.polinema.lms.core.model.ReminderRule
+import id.polinema.lms.core.model.ReminderRules
 import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.notification.NewTaskWorker
@@ -29,8 +31,8 @@ class SettingsController(
 
 data class SettingsUiState(
     val user: UserProfile? = null,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val reminderHours: Set<Int> = setOf(24, 6, 1),
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val reminderRules: List<ReminderRule> = ReminderRules.DEFAULT,
     val manualWeek: Int? = null,
     val lastSyncLabel: String = "Belum disinkronkan",
     val confirmLogoutVisible: Boolean = false,
@@ -67,10 +69,23 @@ class SettingsViewModel(
             _state.value = SettingsUiState(
                 user = container.sessionStore.load()?.user,
                 themeMode = container.sessionStore.getThemeMode(),
-                reminderHours = container.sessionStore.getReminderThresholds(),
+                reminderRules = container.sessionStore.getReminderRules(),
                 manualWeek = manualWeek,
                 lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs),
             )
+            healStudentName()
+        }
+    }
+
+    private suspend fun healStudentName() {
+        try {
+            container.sessionCoordinator.healProfileNameIfNeeded()?.let { healed ->
+                _state.value = _state.value.copy(user = healed)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline/sesi bermasalah: tetap tampilkan nama yang tersimpan.
         }
     }
 
@@ -80,14 +95,40 @@ class SettingsViewModel(
         _state.value = _state.value.copy(themeMode = mode)
     }
 
-    fun toggleReminderHour(hour: Int) {
-        val current = _state.value.reminderHours
-        val next = if (current.contains(hour)) current - hour else current + hour
-        container.sessionStore.setReminderThresholds(next)
-        _state.value = _state.value.copy(reminderHours = next)
+    fun toggleReminder(offsetMinutes: Int) {
+        updateReminders(
+            _state.value.reminderRules.map {
+                if (it.offsetMinutes == offsetMinutes) it.copy(enabled = !it.enabled) else it
+            },
+        )
+    }
+
+    /** @return alasan penolakan, atau null bila pengingat berhasil ditambahkan (langsung dicentang). */
+    fun addReminder(offsetMinutes: Int): String? {
+        val current = _state.value.reminderRules
+        return when {
+            current.size >= ReminderRules.MAX_COUNT -> "Maksimal ${ReminderRules.MAX_COUNT} pengingat"
+            offsetMinutes <= 0 -> "Isi waktu lebih dari 0"
+            offsetMinutes > ReminderRules.MAX_OFFSET_MINUTES -> "Maksimal 30 hari sebelum deadline"
+            current.any { it.offsetMinutes == offsetMinutes } -> "Pengingat ini sudah ada"
+            else -> {
+                updateReminders(current + ReminderRule(offsetMinutes, enabled = true))
+                null
+            }
+        }
+    }
+
+    fun removeReminder(offsetMinutes: Int) {
+        updateReminders(_state.value.reminderRules.filterNot { it.offsetMinutes == offsetMinutes })
+    }
+
+    private fun updateReminders(rules: List<ReminderRule>) {
+        val next = ReminderRules.normalize(rules)
+        container.sessionStore.setReminderRules(next)
+        _state.value = _state.value.copy(reminderRules = next)
         viewModelScope.launch {
             val tasks = container.database.taskDao().getAllOnce()
-            container.deadlineScheduler.rescheduleAll(tasks, next)
+            container.deadlineScheduler.rescheduleAll(tasks, ReminderRules.enabledOffsets(next))
         }
     }
 

@@ -75,7 +75,6 @@ import id.polinema.lms.core.ui.components.TaskCard
 import id.polinema.lms.core.ui.components.TaskPreviewSheet
 import id.polinema.lms.core.ui.components.WarmCard
 import id.polinema.lms.core.ui.components.rememberHaptics
-import id.polinema.lms.core.ui.components.staggeredEntrance
 import id.polinema.lms.core.ui.components.warmShadow
 import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
@@ -226,7 +225,7 @@ fun TasksScreen(
                                 { it.deadlineEpochMs ?: Long.MAX_VALUE },
                             ),
                         )
-                        itemsIndexed(ordered, key = { _, t -> t.cmid }) { index, task ->
+                        itemsIndexed(ordered, key = { _, t -> t.cmid }) { _, task ->
                             TaskCard(
                                 task = task,
                                 onOpen = { onOpenTask(task.cmid) },
@@ -235,7 +234,6 @@ fun TasksScreen(
                                 onOpenInMoodle = { openInMoodle(task) },
                                 isHidden = task.cmid in state.hiddenCmids,
                                 onToggleHidden = { toggleHidden(task) },
-                                modifier = Modifier.animateItem().staggeredEntrance(index, state.selectedTab to task.cmid),
                             )
                         }
                         if (overdue.isNotEmpty()) {
@@ -246,7 +244,7 @@ fun TasksScreen(
                                 }
                             }
                             if (overdueOpen) {
-                                itemsIndexed(overdue.sortedWith(compareBy<TaskEntity>({ if (it.cmid in state.hiddenCmids) 1 else 0 }, { -(it.deadlineEpochMs ?: 0L) })), key = { _, t -> "od_${t.cmid}" }) { index, task ->
+                                itemsIndexed(overdue.sortedWith(compareBy<TaskEntity>({ if (it.cmid in state.hiddenCmids) 1 else 0 }, { -(it.deadlineEpochMs ?: 0L) })), key = { _, t -> "od_${t.cmid}" }) { _, task ->
                                     TaskCard(
                                         task = task,
                                         onOpen = { onOpenTask(task.cmid) },
@@ -254,7 +252,6 @@ fun TasksScreen(
                                         onOpenInMoodle = { openInMoodle(task) },
                                         isHidden = task.cmid in state.hiddenCmids,
                                         onToggleHidden = { toggleHidden(task) },
-                                        modifier = Modifier.animateItem().staggeredEntrance(index, "od" to task.cmid),
                                     )
                                 }
                             }

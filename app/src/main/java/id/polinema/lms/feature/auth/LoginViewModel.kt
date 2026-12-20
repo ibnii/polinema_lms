@@ -49,7 +49,7 @@ class LoginViewModel(
                         val tasks = container.database.taskDao().getAllOnce()
                         container.deadlineScheduler.rescheduleAll(
                             tasks = tasks,
-                            thresholdsHours = container.sessionStore.getReminderThresholds(),
+                            offsetsMinutes = container.sessionStore.getReminderOffsetsMinutes(),
                         )
                     }
                     _state.value = _state.value.copy(

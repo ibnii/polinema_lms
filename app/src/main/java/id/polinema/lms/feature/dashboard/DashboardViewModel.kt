@@ -127,6 +127,7 @@ class DashboardViewModel(
 
     private val refreshing = MutableStateFlow(false)
     private val errorMsg = MutableStateFlow<String?>(null)
+    private val studentName = MutableStateFlow(container.sessionStore.load()?.user?.name.orEmpty())
 
     private val syncMetaFlow = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
@@ -156,7 +157,7 @@ class DashboardViewModel(
 
         DashboardUiState(
             classCode = user?.classCode ?: "Polinema",
-            studentName = user?.name ?: "",
+            studentName = user?.name.orEmpty(),
             lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs, now),
             currentWeek = metrics.currentWeek,
             dueTodayOrOverdueCount = metrics.dueTodayOrOverdueCount,
@@ -175,10 +176,24 @@ class DashboardViewModel(
             waitingCount = metrics.waitingCount,
             hasLoaded = true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+    }.combine(studentName) { s, name -> if (name.isBlank()) s else s.copy(studentName = name) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
     init {
         refreshIfStale()
+        healStudentName()
+    }
+
+    /** Ganti nama cadangan "MAHASISWA <NIM>" dengan nama asli dari Moodle (gagal = diam saja). */
+    private fun healStudentName() {
+        viewModelScope.launch {
+            try {
+                container.sessionCoordinator.healProfileNameIfNeeded()?.let { studentName.value = it.name }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline/sesi bermasalah: coba lagi di kunjungan berikutnya.
+            }
+        }
     }
 
     private fun refreshIfStale() {
@@ -211,7 +226,7 @@ class DashboardViewModel(
                 val allTasks = container.database.taskDao().getAllOnce()
                 container.deadlineScheduler.rescheduleAll(
                     allTasks,
-                    container.sessionStore.getReminderThresholds(),
+                    container.sessionStore.getReminderOffsetsMinutes(),
                 )
             } catch (e: CancellationException) {
                 throw e
