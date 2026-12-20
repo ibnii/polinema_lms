@@ -1,6 +1,14 @@
 package id.polinema.lms.feature.navigation
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import id.polinema.lms.core.ui.components.rememberHaptics
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -12,22 +20,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import id.polinema.lms.core.ui.components.LocalNavAnimatedVisibilityScope
 import id.polinema.lms.core.ui.components.LocalSharedTransitionScope
-import id.polinema.lms.core.ui.components.rememberHaptics
-import id.polinema.lms.core.ui.components.warmShadow
 import id.polinema.lms.core.ui.theme.LocalReducedMotion
 import id.polinema.lms.core.ui.theme.PolinemaMotion
 import android.net.Uri
@@ -41,12 +43,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,8 +51,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -87,18 +82,15 @@ import id.polinema.lms.feature.tasks.TaskFilterTab
 import id.polinema.lms.feature.tasks.TasksScreen
 import id.polinema.lms.feature.tasks.TasksViewModel
 
-private data class BottomNavTab(
-    val route: String,
-    val label: String,
-    val icon: ImageVector,
-    val selectedIcon: ImageVector,
-)
+private const val HOME_ROUTE = "home"
+private const val TAB_TASKS = 1
+private const val TAB_MORE = 3
 
 private val BOTTOM_TABS = listOf(
-    BottomNavTab("dashboard", "Beranda", Icons.Outlined.Home, Icons.Filled.Home),
-    BottomNavTab("tasks", "Tugas", Icons.Outlined.AssignmentTurnedIn, Icons.Filled.AssignmentTurnedIn),
-    BottomNavTab("courses", "Matkul", Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Filled.MenuBook),
-    BottomNavTab("more", "Lainnya", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz),
+    FloatingNavItem("dashboard", "Beranda", Icons.Outlined.Home, Icons.Filled.Home),
+    FloatingNavItem("tasks", "Tugas", Icons.Outlined.AssignmentTurnedIn, Icons.Filled.AssignmentTurnedIn),
+    FloatingNavItem("courses", "Matkul", Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Filled.MenuBook),
+    FloatingNavItem("more", "Lainnya", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz),
 )
 
 /** Setiap tujuan navigasi menyediakan AnimatedVisibilityScope-nya untuk shared element. */
@@ -123,15 +115,28 @@ fun PolinemaNavHost(
 ) {
     val navController = rememberNavController()
     val colors = PolinemaTheme.colors
-    val haptics = rememberHaptics()
     val reducedMotion = LocalReducedMotion.current
     var sessionGeneration by remember { mutableIntStateOf(0) }
     val isLoggedIn = remember(sessionGeneration) { container.sessionStore.load() != null }
-    val startDestination = remember { if (isLoggedIn) "dashboard" else "login" }
+    val startDestination = remember { if (isLoggedIn) HOME_ROUTE else "login" }
 
     val navBackStack by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStack?.destination?.route
-    val showBottomBar = currentRoute in setOf("dashboard", "tasks", "courses", "more")
+    val showBottomBar = currentRoute == HOME_ROUTE
+
+    // Keempat tab utama hidup dalam satu pager agar bisa digeser kiri/kanan.
+    val pagerState = rememberPagerState(pageCount = { BOTTOM_TABS.size })
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val goToTab: (Int) -> Unit = { index ->
+        scope.launch {
+            if (reducedMotion) pagerState.scrollToPage(index)
+            else pagerState.animateScrollToPage(index, animationSpec = tween(PolinemaMotion.LONG, easing = PolinemaMotion.EaseOut))
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
+    }
 
     val dashboardVm = remember(sessionGeneration) { DashboardViewModel(container) }
     val tasksVm = remember(sessionGeneration) { TasksViewModel(container) }
@@ -157,38 +162,12 @@ fun PolinemaNavHost(
                 enter = slideInVertically(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) { it } + fadeIn(),
                 exit = slideOutVertically(tween(PolinemaMotion.SHORT)) { it } + fadeOut(),
             ) {
-                val barShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                NavigationBar(
-                    containerColor = colors.surfaceCard,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.warmShadow(barShape, 0.8f).clip(barShape),
-                ) {
-                    BOTTOM_TABS.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (!selected) haptics.tick()
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null) },
-                            label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.primaryBlue,
-                                selectedTextColor = colors.primaryBlue,
-                                indicatorColor = colors.primarySoftBg,
-                                unselectedIconColor = colors.textSecondary,
-                                unselectedTextColor = colors.textSecondary,
-                            ),
-                        )
-                    }
-                }
+                FloatingNavBar(
+                    items = BOTTOM_TABS,
+                    selectedIndex = pagerState.targetPage,
+                    position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                    onSelect = goToTab,
+                )
             }
         },
     ) { innerPadding ->
@@ -214,62 +193,58 @@ fun PolinemaNavHost(
                         onLoginSuccess = {
                             NewTaskWorker.schedulePeriodic(appContext)
                             sessionGeneration++
-                            navController.navigate("dashboard") {
+                            navController.navigate(HOME_ROUTE) {
                                 popUpTo("login") { inclusive = true }
                             }
                         },
                     )
                 }
 
-                screen("dashboard") {
-                    DashboardScreen(
-                        viewModel = dashboardVm,
-                        onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
-                        onOpenTasksWithFilter = { filterKey ->
-                            runCatching { TaskFilterTab.valueOf(filterKey) }.getOrNull()?.let {
-                                tasksVm.selectTab(it)
+                screen(HOME_ROUTE) {
+                    // Kembali dari tab selain Beranda membawa ke Beranda dulu, seperti sebelumnya.
+                    BackHandler(enabled = pagerState.currentPage != 0) { goToTab(0) }
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        key = { BOTTOM_TABS[it].route },
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        when (BOTTOM_TABS[page].route) {
+                            "dashboard" -> DashboardScreen(
+                                viewModel = dashboardVm,
+                                onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
+                                onOpenTasksWithFilter = { filterKey ->
+                                    runCatching { TaskFilterTab.valueOf(filterKey) }.getOrNull()?.let {
+                                        tasksVm.selectTab(it)
+                                    }
+                                    goToTab(TAB_TASKS)
+                                },
+                                onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
+                                onOpenProfile = { goToTab(TAB_MORE) },
+                            )
+                            "tasks" -> TasksScreen(
+                                viewModel = tasksVm,
+                                onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
+                            )
+                            "courses" -> CoursesScreen(
+                                viewModel = coursesVm,
+                                onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
+                            )
+                            "more" -> {
+                                val user = container.sessionStore.load()?.user
+                                MoreMenuScreen(
+                                    studentName = user?.name.orEmpty(),
+                                    nim = user?.nim.orEmpty(),
+                                    onOpenGrades = { navController.navigate("grades") },
+                                    onOpenChat = { navController.navigate("chat") },
+                                    onOpenSettings = {
+                                        settingsVm.reload()
+                                        navController.navigate("settings")
+                                    },
+                                )
                             }
-                            navController.navigate("tasks") {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
-                        onOpenProfile = { navController.navigate("more") {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        } },
-                    )
-                }
-
-                screen("tasks") {
-                    TasksScreen(
-                        viewModel = tasksVm,
-                        onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
-                    )
-                }
-
-                screen("courses") {
-                    CoursesScreen(
-                        viewModel = coursesVm,
-                        onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
-                    )
-                }
-
-                screen("more") {
-                    val user = container.sessionStore.load()?.user
-                    MoreMenuScreen(
-                        studentName = user?.name.orEmpty(),
-                        nim = user?.nim.orEmpty(),
-                        onOpenGrades = { navController.navigate("grades") },
-                        onOpenChat = { navController.navigate("chat") },
-                        onOpenSettings = {
-                            settingsVm.reload()
-                            navController.navigate("settings")
-                        },
-                    )
+                        }
+                    }
                 }
 
                 screen(
