@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Project Overview
-**PolinemaLMS Android** adalah klien LMS mobile native (Material 3 — *Polytechnic Jobsheet Ledger*) untuk mahasiswa Politeknik Negeri Malang. Aplikasi berjalan **100% langsung di perangkat Android tanpa server perantara**, melakukan autentikasi awal via **SiAkad** (`siakad.polinema.ac.id`), *auto-refresh* sesi ke **SPADA** (`slc.polinema.ac.id/spada/`) dan **Moodle 3.x** (`lmsslc.polinema.ac.id`), menyimpan cache offline di **Room DB**, serta mengirim notifikasi lokal untuk tugas baru dan pengingat deadline via **WorkManager**.
+**PolinemaLMS Android** adalah klien LMS mobile native (Material 3 — *Aplikasi Hangat*, lihat `DESIGN.md`) untuk mahasiswa Politeknik Negeri Malang. Aplikasi berjalan **100% langsung di perangkat Android tanpa server perantara**, melakukan autentikasi awal via **SiAkad** (`siakad.polinema.ac.id`), *auto-refresh* sesi ke **SPADA** (`slc.polinema.ac.id/spada/`) dan **Moodle 3.x** (`lmsslc.polinema.ac.id`), menyimpan cache offline di **Room DB**, serta mengirim notifikasi lokal untuk tugas baru dan pengingat deadline via **WorkManager**.
 
 Referensi kontrak & logika scraping web: `/Users/ibennn/Developer/Project/PolinemaLMS`.
 
@@ -29,7 +29,7 @@ polinema_lms/
     │   ├── database/                # AppDatabase, Entities, DAOs
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
-    │   └── ui/                      # Material 3 theme (Color, Type, Theme) & komponen bersama (RichHtmlView, DataGrid)
+    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/NextUpCard, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
         ├── dashboard/               # DashboardScreen (Minggu N/16, KPI, prioritas)
@@ -57,3 +57,4 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
 5. **Exact alarm opsional:** Pakai `SCHEDULE_EXACT_ALARM` (diberikan pengguna), jangan `USE_EXACT_ALARM`. WorkManager tetap jadi cadangan; dedupe lewat `notification_logs`.
 6. **Online Text lossless:** Bila teks tidak diubah, kirim `ParsedEditForm.rawOnlineTextHtml` apa adanya, jangan HTML hasil sanitasi.
 7. **Git Safety:** Dilarang keras menjalankan `git add`, `git commit`, atau `git push` otomatis tanpa perintah eksplisit pengguna.
+8. **Dunia visual "Aplikasi Hangat" (`DESIGN.md`):** dasar krem `#FBF7F2`/`#16120E`, kartu 24dp tanpa garis tepi dengan `warmShadow`, biru `#3D5AFE` hanya untuk elemen yang bisa ditekan, warna MK hanya di titik/monogram, font Nunito (`res/font/nunito.ttf`, OFL). Hormati `LocalReducedMotion` untuk setiap animasi baru, pakai `rememberHaptics()` untuk umpan balik, dan jangan tambah label kicker di atas judul.

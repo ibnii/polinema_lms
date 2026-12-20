@@ -1,30 +1,432 @@
-# DESIGN.md — PolinemaLMS Android (`Polytechnic Jobsheet Ledger`)
+---
+name: PolinemaLMS Android
+description: Asisten kuliah yang hangat — satu tugas terdekat dipegang besar dan hidup, sisanya tenang.
+colors:
+  ground: "#FBF7F2"
+  surface-card: "#FFFFFF"
+  surface-subtle: "#F3ECE3"
+  hairline: "#EADFD2"
+  text-primary: "#1F1B16"
+  text-secondary: "#6B6259"
+  primary-blue: "#3D5AFE"
+  on-primary-blue: "#FFFFFF"
+  primary-soft-bg: "#E7EAFF"
+  primary-soft-fg: "#2638C7"
+  danger-fg: "#C0261C"
+  danger-bg: "#FDE5E1"
+  draft-amber-fg: "#A75A06"
+  draft-amber-bg: "#FEF1CF"
+  submitted-green-fg: "#15803D"
+  submitted-green-bg: "#DDF5E5"
+  shadow-warm: "#5B3A1A"
+  ground-dark: "#16120E"
+  surface-card-dark: "#231E19"
+  surface-subtle-dark: "#2E2822"
+  hairline-dark: "#3B342C"
+  text-primary-dark: "#F7F1E9"
+  text-secondary-dark: "#B8AEA2"
+  primary-blue-dark: "#93A3FF"
+  on-primary-blue-dark: "#0E1446"
+  primary-soft-bg-dark: "#283062"
+  primary-soft-fg-dark: "#D9DEFF"
+  danger-fg-dark: "#FF9C91"
+  danger-bg-dark: "#42201B"
+  draft-amber-fg-dark: "#FBC04B"
+  draft-amber-bg-dark: "#3D2D10"
+  submitted-green-fg-dark: "#7BE3A9"
+  submitted-green-bg-dark: "#15372A"
+  course-blue: "#2F6FDE"
+  course-indigo: "#5B4BDB"
+  course-violet: "#9333C9"
+  course-emerald: "#0E8A5F"
+  course-teal: "#0B7F86"
+  course-amber: "#B45F06"
+  course-rose: "#D03A63"
+  course-coral: "#C8501F"
+  icon-now-amber: "#FFC24D"
+typography:
+  display:
+    fontFamily: "Nunito"
+    fontSize: "34sp"
+    fontWeight: 800
+    lineHeight: "40sp"
+    letterSpacing: "-0.8sp"
+    fontFeature: "tnum, lnum"
+  headline-large:
+    fontFamily: "Nunito"
+    fontSize: "30sp"
+    fontWeight: 800
+    lineHeight: "36sp"
+    letterSpacing: "-0.6sp"
+  headline:
+    fontFamily: "Nunito"
+    fontSize: "26sp"
+    fontWeight: 800
+    lineHeight: "32sp"
+    letterSpacing: "-0.5sp"
+  headline-small:
+    fontFamily: "Nunito"
+    fontSize: "22sp"
+    fontWeight: 700
+    lineHeight: "28sp"
+    letterSpacing: "-0.3sp"
+  title-large:
+    fontFamily: "Nunito"
+    fontSize: "20sp"
+    fontWeight: 700
+    lineHeight: "26sp"
+    letterSpacing: "-0.2sp"
+  title:
+    fontFamily: "Nunito"
+    fontSize: "17sp"
+    fontWeight: 700
+    lineHeight: "23sp"
+    letterSpacing: "-0.1sp"
+  title-small:
+    fontFamily: "Nunito"
+    fontSize: "15sp"
+    fontWeight: 700
+    lineHeight: "20sp"
+  body-large:
+    fontFamily: "Nunito"
+    fontSize: "16sp"
+    fontWeight: 500
+    lineHeight: "24sp"
+  body:
+    fontFamily: "Nunito"
+    fontSize: "14sp"
+    fontWeight: 500
+    lineHeight: "21sp"
+  body-small:
+    fontFamily: "Nunito"
+    fontSize: "13sp"
+    fontWeight: 500
+    lineHeight: "18sp"
+  label-large:
+    fontFamily: "Nunito"
+    fontSize: "15sp"
+    fontWeight: 800
+    lineHeight: "20sp"
+    letterSpacing: "0.1sp"
+  label:
+    fontFamily: "Nunito"
+    fontSize: "13sp"
+    fontWeight: 700
+    lineHeight: "16sp"
+    letterSpacing: "0.1sp"
+  label-small:
+    fontFamily: "Nunito"
+    fontSize: "11sp"
+    fontWeight: 800
+    lineHeight: "14sp"
+    letterSpacing: "0.3sp"
+    fontFeature: "tnum, lnum"
+rounded:
+  skeleton: "6dp"
+  sm: "12dp"
+  xs: "14dp"
+  md: "16dp"
+  login-mark: "22dp"
+  card: "24dp"
+  sheet: "28dp"
+  pill: "999dp"
+spacing:
+  hairline-gap: "3dp"
+  xxs: "4dp"
+  xs: "6dp"
+  sm: "8dp"
+  md: "12dp"
+  card-x: "18dp"
+  card-y: "16dp"
+  screen-x: "16dp"
+  header-x: "20dp"
+  sheet-x: "22dp"
+  section-bottom: "24dp"
+  touch-min: "48dp"
+  cta-min: "52dp"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary-blue}"
+    textColor: "{colors.on-primary-blue}"
+    typography: "{typography.label-large}"
+    rounded: "{rounded.pill}"
+    height: "52dp"
+  button-outlined:
+    backgroundColor: "{colors.surface-card}"
+    textColor: "{colors.text-primary}"
+    typography: "{typography.label-large}"
+    rounded: "{rounded.pill}"
+    height: "52dp"
+  button-destructive-outlined:
+    backgroundColor: "{colors.surface-card}"
+    textColor: "{colors.danger-fg}"
+    height: "50dp"
+  card:
+    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.card}"
+    padding: "16dp 18dp"
+  card-compact:
+    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.card}"
+    padding: "12dp 16dp"
+  status-pill-submitted:
+    backgroundColor: "{colors.submitted-green-bg}"
+    textColor: "{colors.submitted-green-fg}"
+    typography: "{typography.label-small}"
+    rounded: "{rounded.pill}"
+    padding: "4dp 10dp"
+  status-pill-draft:
+    backgroundColor: "{colors.draft-amber-bg}"
+    textColor: "{colors.draft-amber-fg}"
+    typography: "{typography.label-small}"
+    rounded: "{rounded.pill}"
+    padding: "4dp 10dp"
+  status-pill-overdue:
+    backgroundColor: "{colors.danger-bg}"
+    textColor: "{colors.danger-fg}"
+    typography: "{typography.label-small}"
+    rounded: "{rounded.pill}"
+    padding: "4dp 10dp"
+  status-pill-new:
+    backgroundColor: "{colors.primary-soft-bg}"
+    textColor: "{colors.primary-soft-fg}"
+    typography: "{typography.label-small}"
+    rounded: "{rounded.pill}"
+    padding: "4dp 10dp"
+  status-pill-neutral:
+    backgroundColor: "{colors.surface-subtle}"
+    textColor: "{colors.text-secondary}"
+    typography: "{typography.label-small}"
+    rounded: "{rounded.pill}"
+    padding: "4dp 10dp"
+  filter-pill:
+    backgroundColor: "{colors.surface-card}"
+    textColor: "{colors.text-primary}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "0 16dp"
+    height: "48dp"
+  filter-pill-selected:
+    backgroundColor: "{colors.text-primary}"
+    textColor: "{colors.ground}"
+  search-field:
+    backgroundColor: "{colors.surface-card}"
+    textColor: "{colors.text-primary}"
+    typography: "{typography.body-large}"
+    rounded: "{rounded.pill}"
+  bottom-nav:
+    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.sheet}"
+  bottom-nav-item-selected:
+    backgroundColor: "{colors.primary-soft-bg}"
+    textColor: "{colors.primary-blue}"
+  bottom-nav-item:
+    textColor: "{colors.text-secondary}"
+  bottom-sheet:
+    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.sheet}"
+    padding: "0 22dp 16dp"
+  course-monogram:
+    rounded: "{rounded.xs}"
+    typography: "{typography.label}"
+    size: "44dp"
+  avatar-initials:
+    backgroundColor: "{colors.primary-soft-bg}"
+    textColor: "{colors.primary-soft-fg}"
+    typography: "{typography.label-large}"
+    size: "44dp"
+---
 
-- **Direction:** `Polytechnic Jobsheet Ledger` (`seed:cda79165389dfcd4`, derived from `.impeccable/mocks/decision/pick-jobsheet-ledger.html`)
-- **Platform:** Native Android (Jetpack Compose, Material 3, edge-to-edge)
-- **Mode:** `operate`
+<!-- Direction: "Aplikasi Hangat" — world digital-design-canon-warm-consumer-app-surface, dipilih pengguna; FORM seed:64cc88b5de221c0b. Platform android, mode operate. Menggantikan dunia "Polytechnic Jobsheet Ledger" (seed:cda79165389dfcd4) yang sudah pensiun. -->
 
-## Color System (`core/ui/theme/Color.kt`)
+# Design System: PolinemaLMS Android
 
-| Role | Light | Dark | Usage |
-|---|---|---|---|
-| `ground` | `#F6F7F9` | `#0B0E14` | Screen background |
-| `surfaceCard` | `#FFFFFF` | `#141923` | Cards, TopAppBar, Bottom NavigationBar |
-| `surfaceSubtle` | `#F4F4F5` | `#1C2230` | `SemesterRibbon`, subtle dividers |
-| `hairline` | `#E4E4E7` | `#2A3244` | 1dp card borders & horizontal rules |
-| `textPrimary` | `#09090B` | `#F4F4F6` | Headings, task titles, body |
-| `textSecondary` | `#52525B` | `#A1A7B8` | Course metadata, timestamps |
-| `primaryBlue` / `onPrimaryBlue` | `#1D4ED8` / `#FFFFFF` | `#60A5FA` / `#0B1120` | Primary CTAs, active nav indicator, progress bar |
-| `dangerFg` / `dangerBg` | `#B91C1C` / `#FEE2E2` | `#FDA4AF` / `#3B1220` | Overdue & `< 3h` critical deadlines, destructive logout |
-| `draftAmberFg` / `draftAmberBg` | `#B45309` / `#FEF3C7` | `#FBBF24` / `#362409` | `DRAFT` submissions & `< 24h` warning deadlines |
-| `submittedGreenFg` / `submittedGreenBg` | `#15803D` / `#DCFCE7` | `#6EE7B7` / `#0A2E22` | Verified `SUBMITTED` assignments & grades |
+## Overview
 
-## Typography (`core/ui/theme/Type.kt`)
-- Material 3 `sp`-scaled type hierarchy (`FontFamily.SansSerif` / Roboto) supporting system `fontScale`.
-- Tabular numerals (`fontFeatureSettings = "tnum"`) enforced on `Minggu N/16`, KPI counters, cutoff clocks (`23:59 WIB`), minute countdowns, and grade percentages.
+**Creative North Star: "Asisten Kuliah yang Hangat"**
 
-## Layout & Component Grammar
-- **Elevation:** Single declaration via `1.dp` hairline border (`BorderStroke(1.dp, colors.hairline)`), avoiding stacked drop shadows. Card radius `12.dp`; status badges `6.dp`.
-- **Touch Targets:** Minimum `48.dp` height on cards, icon buttons, activity rows, switches, and submission buttons.
-- **Navigation:** Persistent 4-tab Material 3 `NavigationBar` (`Beranda`, `Tugas`, `Matkul`, `Lainnya`) on top-level screens; predictive back gesture & `Scaffold` edge-to-edge `WindowInsets`.
-- **Honest Statuses:** `DRAFT` renders amber and keeps deadline alarms active; `SUBMITTED` renders green and cancels local reminders; sub-hour deadlines render minute precision (`4 mnt lagi`) alongside explicit `23:59 WIB` cutoff clocks.
+PolinemaLMS terasa seperti aplikasi konsumen yang ramah, bukan portal kampus. Dasarnya krem hangat, kartu putih membulat besar yang melayang dengan bayangan cokelat lembut, dan tipografi Nunito yang bulat dan tebal. Setiap layar punya satu hal yang dipegang besar — di Beranda itu kartu **Paling dekat** dengan hitung mundur hidup — sementara sisanya duduk tenang dalam kartu "satu ide per kartu". Dunia ini menolak daftar kartu bergaris seragam (ledger lama) dan dasbor angka KPI.
+
+Warna bekerja hemat dan bermakna. Biru aksi hanya menempel pada yang bisa ditekan; amber, hijau, dan merah hanya muncul ketika membawa status (Draft, Terkumpul, Terlewat/kritis); warna identitas mata kuliah dikecilkan menjadi titik dan monogram. Kepadatan sedang: jarak antar kartu 12dp, padding kartu 16–18dp, target sentuh minimal 48dp.
+
+Gerak bersifat responsif, bukan pertunjukan: ease-out eksponensial, durasi 160/240/360ms, daftar muncul bertahap sekali saja, dan semuanya mati bila pengguna mematikan animasi sistem. Interaksi terasa fisik lewat haptik yang dipetakan konsisten dan gestur geser/tahan pada kartu tugas.
+
+**Key Characteristics:**
+- Dasar krem hangat (siang) / cokelat gelap (malam), tidak pernah abu netral.
+- Kartu 24dp tanpa garis tepi; kedalaman dari satu bayangan lembut ber-offset (siang saja).
+- Satu warna aksi biru, hanya pada elemen yang bisa ditekan.
+- Status sebagai pil penuh (999dp): amber Draft, hijau Terkumpul, merah Terlewat.
+- Nunito 500–800, angka tabular untuk jam, countdown, minggu, dan nilai.
+- Signature: countdown hidup pada kartu Paling dekat, dengan haptik ambang.
+
+## Colors
+
+Palet hangat bertumpu pada krem dan cokelat, dengan satu biru elektrik sebagai suara aksi dan tiga warna status yang hanya bicara saat perlu.
+
+### Primary
+- **Biru Aksi Elektrik** (`primary-blue`; malam `primary-blue-dark`): tombol utama terisi, ikon/teks tab terpilih, tautan aksi di `SectionHeader`, ikon quick-filter, kursor field, segmen minggu aktif di `SemesterRibbon`, nada awal countdown. Teks di atasnya memakai `on-primary-blue`.
+- **Biru Lembut** (`primary-soft-bg` / `primary-soft-fg`): indikator tab terpilih, avatar inisial, latar aksi geser "Buka di Moodle", pil "Baru", segmen minggu yang sudah lewat.
+
+### Secondary (status — hanya di tempat yang bermakna)
+- **Amber Draft** (`draft-amber-fg` / `draft-amber-bg`): status `DRAFT` dan tenggat < 24 jam (WARNING). Draft tetap menyimpan pengingat deadline.
+- **Hijau Terkumpul** (`submitted-green-fg` / `submitted-green-bg`): status `SUBMITTED` dan kartu "Tidak ada tenggat mendatang".
+- **Merah Bahaya** (`danger-fg` / `danger-bg`): terlewat, tenggat < 3 jam (CRITICAL), banner galat, tombol "Keluar dari Akun".
+
+### Tertiary (identitas mata kuliah)
+Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emerald`, `course-teal`, `course-amber`, `course-rose`, `course-coral`; token warisan `slate` dipetakan ke koral) masing-masing punya pasangan `soft` (siang mis. `#E3EDFF` untuk biru, malam mis. `#1F2C45`) dan varian malam yang lebih terang (mis. biru `#8FB4FF`). Dipakai **hanya** sebagai titik 8dp di `CourseTag` dan sebagai teks + latar lembut di `CourseMonogram`.
+
+### Neutral
+- **Krem Pagi** (`ground`; malam `ground-dark`): latar layar, jendela, dan splash (`@color/ground`) sehingga tidak ada kilatan putih saat start.
+- **Kertas Putih** (`surface-card`; malam `surface-card-dark`): kartu, bottom bar, sheet, field pencarian, pil filter tak terpilih.
+- **Pasir** (`surface-subtle`): skeleton, trek bar sisa waktu, latar ikon empty state, pil netral, segmen minggu mendatang.
+- **Garis Pasir** (`hairline`): dipetakan ke `outline` Material; hanya untuk outline komponen bawaan dan konten HTML (tabel), bukan tepi kartu.
+- **Cokelat Tinta** (`text-primary`) dan **Cokelat Abu** (`text-secondary`): teks utama dan metadata (kode MK, jam, sinkron).
+- **Bayangan Hangat** (`shadow-warm`): warna bayangan kartu; di malam hari bayangan tidak dirender.
+
+### Named Rules
+**The Blue-Means-Press Rule.** Biru aksi hanya untuk yang bisa ditekan. Teks informatif, judul, dan dekorasi tidak pernah biru.
+
+**The Dot-Not-Text Rule.** Warna identitas MK hanya di titik `CourseTag` dan monogram. Teks kode MK di samping pil status selalu `text-secondary`, agar tidak terbaca sebagai status.
+
+**The Honest Status Rule.** Amber, hijau, dan merah hanya muncul ketika membawa status atau urgensi nyata. Draft = amber (pengingat tetap jalan), Terkumpul = hijau.
+
+## Typography
+
+**Display Font:** Nunito variable (`res/font/nunito.ttf`, SIL OFL — `assets/licenses/nunito-OFL.txt`), sumbu `wght` diatur per bobot
+**Body Font:** Nunito (sama)
+**Label/Mono Font:** Nunito dengan fitur `tnum, lnum` (konstanta `TABULAR`) untuk angka
+
+**Character:** Satu keluarga sans bulat dan ramah, dibawa dengan bobot tebal (700–800) untuk judul dan label sehingga terasa percaya diri tanpa kaku; body di 500 agar tetap hangat di layar kecil.
+
+### Hierarchy
+- **Display** (800, 34/40sp, -0.8sp, tabular): digit countdown hidup di kartu Paling dekat dan detail tugas.
+- **Headline** (800, 26/32sp, -0.5sp): judul layar (`ScreenHeader`) dan "N tugas menunggumu". Headline-large (30/36sp) dan headline-small (700, 22/28sp, judul sheet pratinjau) tersedia.
+- **Title** (700, 17/23sp): judul kartu tugas, judul seksi. Title-large (20/26sp) untuk judul di kartu Paling dekat; title-small (15/20sp) untuk nama MK di chip MK tersemat.
+- **Body** (500, 14/21sp): teks umum, "Tutup <hari, jam>", baris pratinjau. Body-large 16/24sp untuk sapaan dan field; body-small 13/18sp untuk metadata dan "Sinkron …".
+- **Label** (700, 13/16sp, +0.1sp): kode MK, pil filter, quick-filter. Label-large (800, 15/20sp) untuk teks tombol; label-small (800, 11/14sp, +0.3sp, tabular) khusus pil status.
+
+### Named Rules
+**The Tabular Clock Rule.** Setiap angka yang berubah atau dibandingkan — jam cutoff WIB, countdown, "Minggu N dari 16", jumlah filter, nilai, label sinkron — memakai `fontFeatureSettings = TABULAR` agar digit tidak bergoyang.
+
+**The Sentence-Case Rule.** Semua label ditulis kalimat biasa; tidak ada teks huruf kapital berjarak lebar sebagai label pengantar.
+
+## Layout
+
+Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip/filter bergulir horizontal dengan jarak 8dp (MK tersemat 10dp, lebar kartu 168dp).
+
+Urutan Beranda: sapaan kecil + judul jumlah tugas + avatar inisial 44dp + label sinkron → kartu Paling dekat → quick-filter → kartu tugas → MK tersemat → seksi Terlewat yang bisa dilipat. Tugas: judul, field pencarian pil, pil filter, daftar dengan pull-to-refresh. Snackbar muncul di bawah tengah dengan padding 12dp.
+
+Target sentuh minimal 48dp (tombol ikon, header lipat, baris aksi); CTA utama minimal 52dp; baris toggle Pengaturan minimal 56dp.
+
+## Elevation & Depth
+
+Satu deklarasi elevasi: **bayangan lembut ber-offset berwarna hangat** pada mode siang, **tanpa bayangan** pada mode malam (kartu naik lewat warna `surface-card-dark` di atas `ground-dark`). Tidak ada garis tepi pada kartu dan tidak ada tonal elevation Material (`tonalElevation = 0dp`).
+
+### Shadow Vocabulary
+- **Warm card** (`dropShadow radius 18dp, offset 0×6dp, color #5B3A1A, alpha 0.08`): kartu (`WarmCard`), kartu header detail tugas, kartu login.
+- **Warm bar** (sama, `strength 0.8` → alpha 0.064): bottom bar membulat.
+- **Warm control** (`strength 0.7` → alpha 0.056; pil filter tak terpilih `0.6` → 0.048): field pencarian, quick-filter, pil filter. Pil terpilih tidak berbayang (sudah terisi gelap).
+
+### Named Rules
+**The One Lift Rule.** Kedalaman hanya dari `warmShadow`. Jangan tumpuk bayangan, jangan tambah border 1dp sebagai pengganti, jangan pakai tonal elevation.
+
+**The Night Is Flat Rule.** Di mode gelap `warmShadow` mengembalikan modifier tanpa efek; hierarki dibawa oleh lapisan warna.
+
+## Shapes
+
+Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet dan bottom bar 28dp di sudut atas (`Shapes.extraLarge`), tombol/pil/field pencarian/bar progres penuh (999dp/99dp). Monogram MK dan ikon "semua beres" memakai kotak 14dp; banner peringatan dan header lipat 16dp; baris toggle 12dp; skeleton 6dp; tanda di layar login 72dp dengan radius 22dp. Lingkaran penuh hanya untuk avatar inisial, titik MK 8dp, dan latar ikon empty state 64dp.
+
+## Components
+
+### Buttons
+- **Shape:** pil penuh (999dp), tinggi minimal 52dp (aksi berpasangan di detail tugas 48dp).
+- **Primary:** `primary-blue` terisi, teks `on-primary-blue` label-large. Contoh: "Kumpulkan sekarang" / "Kirim final" / "Lihat pengumpulan" di kartu Paling dekat, "Buka detail tugas" di sheet.
+- **Outlined:** permukaan kartu dengan teks `text-primary` ("Buka di Moodle").
+- **Destructive:** outlined dengan teks dan garis 1dp `danger-fg`, tinggi 50dp — hanya "Keluar dari Akun".
+- **Text button:** label `primary-blue`, tinggi minimal 48dp, untuk aksi seksi dan empty state.
+- **Press:** `pressScale` 0.97 dengan pegas tanpa pantulan (StiffnessMediumLow) + ripple; dimatikan saat reduced motion.
+
+### Chips
+- **Filter pill (Tugas):** tak terpilih = `surface-card` + bayangan hangat 0.6, teks `text-primary`; terpilih = terisi `text-primary` dengan teks `ground` (inversi, bukan biru). Warna beralih 160ms; angka jumlah tabular berganti dengan crossfade 160ms. Tinggi minimal 48dp, padding horizontal 16dp.
+- **Quick filter (Beranda):** pil `surface-card` berbayang 0.7, ikon 18dp biru, label + jumlah tabular (biru bila > 0), tinggi minimal 48dp.
+- **Status pill:** label-small tabular, padding 4×10dp, satu sumber kebenaran `statusPillStyle`: Terkumpul (hijau) → Draft (amber) → Terlewat/kritis (merah, label countdown) → < 24 jam (amber, label countdown) → Baru (biru lembut) → netral (`surface-subtle`).
+
+### Cards / Containers
+- **Corner Style:** 24dp.
+- **Background:** `surface-card`.
+- **Shadow Strategy:** Warm card (lihat Elevation & Depth).
+- **Border:** tidak ada.
+- **Internal Padding:** default 18dp horizontal × 16dp vertikal; compact 16×12dp (kartu tugas); MK tersemat 12×12dp.
+- **Isi kartu tugas:** baris `CourseTag` + pil status → judul title (maks 2 baris) → ikon jam 16dp + "hari, jam" tabular (merah/amber sesuai urgensi, abu bila terkumpul) + " · pertemuan".
+
+### Inputs / Fields
+- **Search:** `TextField` pil 999dp, latar `surface-card`, tanpa garis indikator (transparan), bayangan hangat 0.7, ikon cari dan tombol hapus `text-secondary`, kursor `primary-blue`.
+- **Form (detail tugas, login):** `OutlinedTextField` Material dengan outline `hairline`; banner info/galat di kotak 16dp `danger-bg`.
+
+### Navigation
+- **Bottom bar:** 4 tab (Beranda, Tugas, Matkul, Lainnya), `surface-card`, sudut atas 28dp, bayangan hangat 0.8, tonal elevation 0. Tab terpilih: ikon **filled** + teks `primary-blue` di atas indikator `primary-soft-bg`; tak terpilih: ikon outlined `text-secondary`. Bar masuk geser vertikal 240ms EaseOut + fade, keluar 160ms.
+- **Transisi layar:** fade in 240ms EaseOut / fade out 160ms, tanpa slide. Kartu tugas → detail tugas memakai shared bounds `task-<cmid>` 360ms EaseOut (`SharedTransitionLayout`).
+- **Header:** `ScreenHeader` headline + subtitle tabular, tombol kembali/aksi 48dp.
+
+### Countdown Paling Dekat (signature)
+Kartu `NextUpCard` adalah satu-satunya elemen yang "hidup":
+- **Detak:** `rememberLiveNow` berdetak tiap detik bila tenggat < 48 jam, selain itu tiap menit.
+- **Format:** < 48 jam → `hh:mm:ss` tabular display diikuti "lagi" (body, `text-secondary`); ≥ 48 jam → "N hari M jam". Di bawahnya selalu jam cutoff eksplisit "Tutup <hari, jam WIB>".
+- **Bar sisa waktu:** tinggi 8dp, trek `surface-subtle`, isi = sisa waktu / jendela 7 hari (minimal 2%), beranimasi 360ms.
+- **Nada:** `primary-blue` → `draft-amber-fg` (< 24 jam) → `danger-fg` (< 3 jam / terlewat), transisi warna 360ms; digit dan bar berbagi nada.
+- **Haptik:** `threshold` saat level urgensi berganti selama kartu terlihat; `confirm` saat tombol utama ditekan.
+- **Aksesibilitas:** pembaca layar membaca kalimat ("<label relatif>, tutup <hari, jam>"), bukan detik yang terus berubah.
+- Pil Draft ikut tampil di kartu ini bila statusnya DRAFT. Bila tidak ada tugas, diganti `AllClearCard` (ikon cek hijau dalam kotak 14dp, nada tenang).
+
+### Gestur Kartu Tugas
+- **Geser kanan:** "Buka di Moodle" (latar `primary-soft-bg`, ikon OpenInNew), kartu kembali ke posisi.
+- **Geser kiri:** "Sembunyikan" (latar `surface-subtle`, ikon VisibilityOff) → snackbar "\"<judul>\" disembunyikan" dengan aksi "Urungkan".
+- **Tekan-tahan:** `TaskPreviewSheet` — bottom sheet 28dp, padding 22dp, baris Batas waktu / Sisa waktu (live) / Status / Berkas, lalu tombol primer + outlined 52dp.
+- **Aksesibilitas:** ketiga aksi juga tersedia sebagai custom accessibility action ("Buka di Moodle", "Sembunyikan tugas", "Pratinjau cepat").
+
+### Haptik
+Dipusatkan di `Haptics`/`rememberHaptics`:
+- `confirm` — tombol utama kartu Paling dekat, aksi geser selesai, simpan/kirim tugas berhasil.
+- `reject` — simpan/kirim tugas gagal.
+- `threshold` — ambang geser kartu tercapai; level urgensi countdown berganti.
+- `tick` — ganti tab bottom bar, pull-to-refresh, ganti pil filter, buka/tutup seksi Terlewat.
+- `longPress` — membuka pratinjau cepat.
+
+### Gerak
+- **Easing:** `EaseOut` = `cubic-bezier(0.16, 1, 0.3, 1)`.
+- **Durasi:** SHORT 160ms (keluar, ganti warna pil), MEDIUM 240ms (masuk, putar chevron), LONG 360ms (shared bounds, nada & bar countdown).
+- **Masuk bertahap:** `staggeredEntrance` geser 12dp + fade 240ms, jeda 35ms per indeks, maksimal 8 indeks; hanya sekali per kunci, tidak berulang saat scroll. Item daftar juga memakai `animateItem()`.
+- **Skeleton:** `SkeletonCard` berdenyut alpha 0.45↔0.95 (900ms); statis 0.7 saat reduced motion.
+- **Reduced motion:** `LocalReducedMotion` = `ANIMATOR_DURATION_SCALE == 0`; mematikan pressScale, stagger, shared bounds, transisi navigasi, dan animasi countdown (durasi 0).
+
+### Semester Ribbon
+16 segmen pil (jarak 3dp): minggu lewat `primary-soft-bg` 6dp, minggu sekarang `primary-blue` 10dp, mendatang `surface-subtle` 6dp; label "Minggu N" + " dari 16" tabular.
+
+### Logo & Ikon Aplikasi
+- **Tanda:** huruf P yang mangkuknya adalah **cincin hitung mundur terbuka** (stroke putih 9dp, ujung bulat; batang `M42,36 L42,74`, mangkuk busur r=13 dari (55,34) ke (55,60)) dengan **titik "sekarang"** amber `icon-now-amber` r=4.2 di pusat cincin (55,47).
+- **Latar:** `primary-blue` rata tanpa gradasi (`ic_launcher_background`).
+- **Adaptive icon:** kanvas 108dp, seluruh tanda di dalam zona aman 66dp; berlaku untuk `ic_launcher` dan `ic_launcher_round`.
+- **Monochrome (themed icon Android 13+):** bentuk sama, semua path satu warna.
+- **Splash (API 31+):** latar `ground`, ikon `ic_launcher_splash` (tanda yang sama) di atas latar ikon `brand_blue` `#3D5AFE`. Mode malam: `ground` = `#16120E`.
+- Di layar login tanda tampil dalam kotak 72dp radius 22dp dengan bayangan hangat.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** pakai `WarmCard` (24dp, `surface-card`, `warmShadow`) untuk setiap kartu; satu ide per kartu.
+- **Do** batasi `primary-blue` pada elemen yang bisa ditekan: tombol terisi, tab terpilih, tautan aksi, ikon quick-filter.
+- **Do** tampilkan jam cutoff eksplisit WIB di samping setiap countdown, presisi menit < 1 jam, dan label "Sinkron …" yang terlihat.
+- **Do** render Draft dengan pil amber (pengingat tetap aktif) dan Terkumpul dengan pil hijau, lewat `statusPillStyle`.
+- **Do** beri `fontFeatureSettings = TABULAR` pada setiap angka jam, countdown, minggu, jumlah, dan nilai.
+- **Do** pakai `PolinemaMotion` (EaseOut, 160/240/360ms) dan hormati `LocalReducedMotion` di setiap animasi baru.
+- **Do** sediakan custom accessibility action untuk setiap gestur geser/tahan, dan target sentuh minimal 48dp.
+- **Do** panggil haptik lewat `rememberHaptics()` sesuai peta (confirm/reject/threshold/tick/longPress).
+
+### Don't:
+- **Don't** tambahkan garis tepi 1dp pada kartu atau tumpuk bayangan; kedalaman hanya dari `warmShadow`, dan tidak ada bayangan di mode gelap.
+- **Don't** pakai kicker/eyebrow (label kecil kapital di atas judul); judul berdiri sendiri.
+- **Don't** warnai teks kode/nama MK dengan warna identitas MK; warna MK hanya di titik dan monogram.
+- **Don't** pakai amber, hijau, atau merah sebagai dekorasi; status hanya di tempat yang bermakna.
+- **Don't** buat pemuatan halaman yang diorkestrasi atau animasi pantulan saat muncul; masuk bertahap hanya sekali, maksimal 8 item.
+- **Don't** kembali ke dasbor angka KPI atau daftar kartu bergaris seragam ala ledger lama.
+- **Don't** pakai abu netral atau putih murni sebagai latar layar; dasar selalu `ground` krem (malam `ground-dark`).
