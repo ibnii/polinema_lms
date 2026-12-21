@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
@@ -28,18 +29,30 @@ import id.polinema.lms.core.ui.theme.TABULAR
 fun SemesterRibbon(
     currentWeek: Int,
     totalWeeks: Int = 16,
+    /** Semester & tahun ajaran, mis. "Ganjil 2026/2027", tampil di kanan baris judul. */
+    semesterLabel: String = "",
     modifier: Modifier = Modifier,
 ) {
     val colors = PolinemaTheme.colors
     val safeWeek = currentWeek.coerceIn(1, totalWeeks)
-    Column(modifier = modifier.semantics { contentDescription = "Minggu $safeWeek dari $totalWeeks" }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier = modifier.semantics { contentDescription = listOf("Minggu $safeWeek dari $totalWeeks", semesterLabel).filter(String::isNotBlank).joinToString(", ") }) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Minggu $safeWeek", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
             Text(
                 " dari $totalWeeks",
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
                 color = colors.textSecondary,
             )
+            if (semesterLabel.isNotBlank()) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    semesterLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(

@@ -215,6 +215,5 @@ class TaskSyncEngine(
         const val KEY_LAST_SYNC_AT = "last_sync_at"
         const val KEY_LAST_SYNC_STATUS = "last_sync_status"
         const val KEY_DETECTED_CLASS = "detected_class"
-        const val KEY_MANUAL_WEEK = "manual_current_week"
     }
 }

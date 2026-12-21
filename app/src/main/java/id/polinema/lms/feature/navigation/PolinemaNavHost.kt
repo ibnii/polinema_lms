@@ -173,6 +173,9 @@ fun PolinemaNavHost(
     // Cek rilis baru sekali tiap aplikasi dibuka; tampilkan pop up bila ada versi lebih baru.
     val updater = remember { AppUpdater(appContext) }
     var promptRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var updateCheckDone by remember { mutableIntStateOf(0) }
+    // Titik merah di menu Lainnya: dibaca ulang tiap pindah layar & setelah pengecekan selesai.
+    val availableUpdate = remember(currentRoute, updateCheckDone) { updater.availableVersion() }
     LaunchedEffect(Unit) {
         if (updater.isDebugBuild) return@LaunchedEffect
         val release = try {
@@ -181,7 +184,9 @@ fun PolinemaNavHost(
             throw e
         } catch (_: Exception) {
             null // offline / batas API GitHub: diam saja, worker berkala tetap memberi notifikasi.
-        } ?: return@LaunchedEffect
+        }
+        updateCheckDone++
+        if (release == null) return@LaunchedEffect
         if (updater.shouldPrompt(release.tag)) {
             updater.markNotified(release.tag) // pop up sudah tampil: notifikasi versi ini tidak perlu lagi.
             promptRelease = release
@@ -293,6 +298,9 @@ fun PolinemaNavHost(
                                         settingsVm.reload()
                                         navController.navigate("settings")
                                     },
+                                    installedVersion = updater.installedVersion,
+                                    availableUpdate = availableUpdate,
+                                    onOpenUpdate = { navController.navigate("update") { launchSingleTop = true } },
                                 )
                             }
                         }
@@ -378,7 +386,6 @@ fun PolinemaNavHost(
                     SettingsScreen(
                         viewModel = settingsVm,
                         onBack = { navController.popBackStack() },
-                        onOpenUpdate = { navController.navigate("update") { launchSingleTop = true } },
                         onLoggedOut = {
                             sessionGeneration++
                             navController.navigate("login") {

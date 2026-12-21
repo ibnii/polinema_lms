@@ -42,8 +42,6 @@ object DateUtils {
         RegexOption.IGNORE_CASE,
     )
 
-    private val WEEK_REGEX = Regex("""(?:minggu|pertemuan|week|pekan)\s*(?:ke-?)?\s*(\d{1,2})""", RegexOption.IGNORE_CASE)
-
     fun parseIndonesianDateEpochMs(dateStr: String?): Long? {
         if (dateStr.isNullOrBlank()) return null
         val match = DATE_REGEX.find(dateStr.trim()) ?: return null
@@ -149,18 +147,6 @@ object DateUtils {
             diffMin < 24 * 60 -> "${diffMin / 60} jam lalu"
             else -> "${diffMin / (24 * 60)} hari lalu"
         }
-    }
-
-    fun inferCurrentWeek(meetingTitles: List<String>): Int {
-        var maxWeek = 0
-        for (title in meetingTitles) {
-            val match = WEEK_REGEX.find(title)
-            val weekNum = match?.groupValues?.getOrNull(1)?.toIntOrNull()
-            if (weekNum != null && weekNum > maxWeek) {
-                maxWeek = weekNum
-            }
-        }
-        return if (maxWeek <= 0) 1 else maxWeek.coerceIn(1, 16)
     }
 
     fun currentTimeWib(nowMs: Long = System.currentTimeMillis()): ZonedDateTime {

@@ -9,7 +9,7 @@ Referensi kontrak & logika scraping web: `/Users/ibennn/Developer/Project/Poline
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3 (Light & Dark themes), Navigation Compose
 - **Persistence & Security:** Room DB (KSP), SharedPreferences terenkripsi AES-256-GCM dengan kunci Android Keystore (`KeystoreCipher`, zero password storage); `security-crypto` hanya untuk migrasi sekali dari `EncryptedSharedPreferences` lama
 - **Networking & Scraping:** OkHttp (`PersistentCookieJar` terisolasi allowlist `*.polinema.ac.id`), Jsoup, Kotlinx Serialization
-- **Background & Notifications:** Android WorkManager (`PeriodicWorkRequest` 15 menit + `OneTimeWorkRequest` deadline reminders)
+- **Background & Notifications:** Android WorkManager (`PeriodicWorkRequest` cek tugas baru, default 15 menit, bisa diubah 15 menit–12 jam di Pengaturan lewat `SyncInterval` + `OneTimeWorkRequest` deadline reminders)
 - **Testing:** JUnit4, Robolectric, Room Testing, WorkManager Testing, OkHttp MockWebServer, Coroutines Test
 
 ## Key Files & Directory Architecture
@@ -22,7 +22,7 @@ polinema_lms/
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
-    │   ├── domain/                  # DateUtils, CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
+    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 dari kalender akademik Polinema), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
     │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), LocalFileWiper
     │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
@@ -33,7 +33,7 @@ polinema_lms/
     │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/NextUpCard, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
-        ├── dashboard/               # DashboardScreen (Minggu N/16, KPI, prioritas)
+        ├── dashboard/               # DashboardScreen (Minggu N/16 dari kalender akademik, KPI, prioritas)
         ├── tasks/                   # TasksScreen (filter, search, verifikasi Moodle)
         ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
@@ -41,7 +41,7 @@ polinema_lms/
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
         ├── more/                    # MoreMenuScreen
-        ├── settings/                # SettingsScreen (pengingat kustom ≤10, minggu aktif, baterai, tema, pembaruan, Logout)
+        ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema, pembaruan, Logout)
         └── update/                  # UpdateScreen (cek, unduh, pasang APK rilis terbaru)
 ```
 

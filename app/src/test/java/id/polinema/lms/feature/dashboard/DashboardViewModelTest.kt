@@ -20,7 +20,6 @@ class DashboardViewModelTest {
 
         val metrics = DashboardMetricsCalculator.compute(
             tasks = tasks,
-            manualWeek = null,
             initialSeedAtMs = now - 20_000L,
             nowMs = now,
         )
@@ -40,7 +39,6 @@ class DashboardViewModelTest {
 
         val metrics = DashboardMetricsCalculator.compute(
             tasks = tasks,
-            manualWeek = null,
             nowMs = now,
             hiddenCmids = setOf("2"),
         )
@@ -61,7 +59,6 @@ class DashboardViewModelTest {
 
         val metrics = DashboardMetricsCalculator.compute(
             tasks = tasks,
-            manualWeek = null,
             initialSeedAtMs = seedTime,
             nowMs = now,
         )

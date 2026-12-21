@@ -30,6 +30,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import id.polinema.lms.core.notification.SyncInterval
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +65,6 @@ import id.polinema.lms.core.ui.theme.PolinemaTheme
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
-    onOpenUpdate: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -133,7 +134,7 @@ fun SettingsScreen(
                     Text("Pengingat Deadline Lokal", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Sinkronisasi background berjalan tiap ±15 menit saat online (terakhir: ${state.lastSyncLabel}).",
+                        text = "Cek tugas baru berjalan tiap ±${SyncInterval.label(state.syncIntervalMinutes)} saat online (terakhir: ${state.lastSyncLabel}).",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
@@ -256,6 +257,37 @@ fun SettingsScreen(
             Surface(
                 shape = CardShape,
                 color = colors.surfaceCard,
+                modifier = Modifier.warmShadow(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text("Cek Tugas Baru Otomatis", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Seberapa sering aplikasi mengecek LMS di latar belakang. Makin jarang, makin hemat baterai dan kuota; notifikasi tugas baru bisa datang lebih lambat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SyncInterval.OPTIONS.forEach { minutes ->
+                            FilterChip(
+                                selected = state.syncIntervalMinutes == minutes,
+                                onClick = {
+                                    haptics.tick()
+                                    viewModel.setSyncInterval(minutes)
+                                },
+                                label = { Text(SyncInterval.label(minutes)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = CardShape,
+                color = colors.surfaceCard,
             modifier = Modifier.warmShadow(),
         ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
@@ -286,39 +318,15 @@ fun SettingsScreen(
                     Text("Minggu Perkuliahan Aktif", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = state.manualWeek?.let { "Manual: Minggu $it" } ?: "Otomatis mengikuti jadwal materi/tugas",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
+                        text = "Minggu ${state.calendarWeek} · ${state.calendarLabel}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.setManualWeek(null) }) { Text("Otomatis") }
-                        OutlinedButton(onClick = { viewModel.setManualWeek(((state.manualWeek ?: 1) - 1).coerceIn(1, 16)) }) { Text("-1") }
-                        OutlinedButton(onClick = { viewModel.setManualWeek(((state.manualWeek ?: 1) + 1).coerceIn(1, 16)) }) { Text("+1") }
-                    }
-                }
-            }
-
-            Surface(
-                shape = CardShape,
-                color = colors.surfaceCard,
-                modifier = Modifier.warmShadow(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text("Pembaruan Aplikasi", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Versi terpasang: v${state.appVersion}. Pemberitahuan muncul otomatis saat versi baru tersedia.",
+                        text = "Mengikuti kalender akademik Polinema.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onOpenUpdate,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Cek Pembaruan")
-                    }
                 }
             }
 

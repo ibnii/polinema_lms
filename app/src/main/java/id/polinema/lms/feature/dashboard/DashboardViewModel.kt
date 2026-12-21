@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.TaskEntity
+import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
 import id.polinema.lms.core.domain.TaskSyncEngine
@@ -22,6 +23,8 @@ import kotlinx.coroutines.launch
 
 data class DashboardMetrics(
     val currentWeek: Int,
+    /** Mis. "Ganjil 2026/2027 · libur semester". */
+    val semesterLabel: String = "",
     val dueTodayOrOverdueCount: Int,
     val newTaskCount: Int,
     val activeTasks: List<TaskEntity>,
@@ -42,6 +45,16 @@ data class DashboardMetrics(
 object DashboardMetricsCalculator {
     private const val NEW_WINDOW_MS = 24L * 60L * 60L * 1000L
 
+    fun semesterLabel(position: AcademicCalendar.Position): String {
+        val status = when (position.phase) {
+            AcademicCalendar.Phase.LECTURE -> null
+            AcademicCalendar.Phase.BREAK -> "libur"
+            AcademicCalendar.Phase.EXAM -> "UAS/remedial"
+            AcademicCalendar.Phase.HOLIDAY -> "libur semester"
+        }
+        return listOfNotNull(position.semester.label, status).joinToString(" · ")
+    }
+
     fun isNewlyDetected(task: TaskEntity, initialSeedAtMs: Long?, nowMs: Long): Boolean {
         if (initialSeedAtMs == null || task.firstSeenAt <= initialSeedAtMs) return false
         return (nowMs - task.firstSeenAt) in 0L..NEW_WINDOW_MS
@@ -49,7 +62,6 @@ object DashboardMetricsCalculator {
 
     fun compute(
         tasks: List<TaskEntity>,
-        manualWeek: Int?,
         initialSeedAtMs: Long? = null,
         nowMs: Long = System.currentTimeMillis(),
         hiddenCmids: Set<String> = emptySet(),
@@ -59,8 +71,9 @@ object DashboardMetricsCalculator {
         val completed = valid.filter { it.status == TaskStatus.SUBMITTED }
         val dueTodayOrOverdue = active.count { DateUtils.isDueTodayOrOverdue(it.deadlineEpochMs, nowMs) }
         val recentNew = active.count { isNewlyDetected(it, initialSeedAtMs, nowMs) }
-        val week = manualWeek?.coerceIn(1, 16)
-            ?: DateUtils.inferCurrentWeek(valid.map { it.meetingTitle })
+        val position = AcademicCalendar.positionAt(DateUtils.currentTimeWib(nowMs).toLocalDate())
+        val week = position.week
+        val semesterLabel = semesterLabel(position)
 
         val future = active
             .filter { (it.deadlineEpochMs ?: Long.MAX_VALUE) > nowMs }
@@ -77,6 +90,7 @@ object DashboardMetricsCalculator {
 
         return DashboardMetrics(
             currentWeek = week,
+            semesterLabel = semesterLabel,
             dueTodayOrOverdueCount = dueTodayOrOverdue,
             newTaskCount = recentNew,
             activeTasks = active.take(8),
@@ -97,6 +111,7 @@ data class DashboardUiState(
     val studentName: String = "",
     val lastSyncLabel: String = "Belum disinkronkan",
     val currentWeek: Int = 1,
+    val semesterLabel: String = "",
     val dueTodayOrOverdueCount: Int = 0,
     val newTaskCount: Int = 0,
     val initialSeedAtMs: Long? = null,
@@ -116,7 +131,6 @@ data class DashboardUiState(
 
 private data class MetaSnapshot(
     val lastSync: String?,
-    val manualWeek: String?,
     val seedAt: String?,
     val hidden: Set<String>,
 )
@@ -131,10 +145,9 @@ class DashboardViewModel(
 
     private val syncMetaFlow = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
-        container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_MANUAL_WEEK),
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
-    ) { lastSync, manualWeek, seedAt, hidden -> MetaSnapshot(lastSync, manualWeek, seedAt, HiddenTasks.parse(hidden)) }
+    ) { lastSync, seedAt, hidden -> MetaSnapshot(lastSync, seedAt, HiddenTasks.parse(hidden)) }
 
     val state: StateFlow<DashboardUiState> = combine(
         container.database.taskDao().observeTasks(),
@@ -148,7 +161,6 @@ class DashboardViewModel(
         val seedAtMs = meta.seedAt?.toLongOrNull()
         val metrics = DashboardMetricsCalculator.compute(
             tasks = tasks,
-            manualWeek = meta.manualWeek?.toIntOrNull(),
             initialSeedAtMs = seedAtMs,
             nowMs = now,
             hiddenCmids = meta.hidden,
@@ -160,6 +172,7 @@ class DashboardViewModel(
             studentName = user?.name.orEmpty(),
             lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs, now),
             currentWeek = metrics.currentWeek,
+            semesterLabel = metrics.semesterLabel,
             dueTodayOrOverdueCount = metrics.dueTodayOrOverdueCount,
             newTaskCount = metrics.newTaskCount,
             initialSeedAtMs = seedAtMs,

@@ -5,14 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.AppDatabase
+import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
+import id.polinema.lms.feature.dashboard.DashboardMetricsCalculator
 import id.polinema.lms.core.domain.TaskSyncEngine
 import id.polinema.lms.core.model.ReminderRule
 import id.polinema.lms.core.model.ReminderRules
 import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.notification.NewTaskWorker
-import id.polinema.lms.core.update.AppUpdater
+import id.polinema.lms.core.notification.SyncInterval
 import id.polinema.lms.core.security.LocalFileWiper
 import id.polinema.lms.core.security.SessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,10 +38,13 @@ data class SettingsUiState(
     val user: UserProfile? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val reminderRules: List<ReminderRule> = ReminderRules.DEFAULT,
-    val manualWeek: Int? = null,
+    /** Minggu menurut kalender akademik, mis. 16, dan labelnya, mis. "Ganjil 2026/2027 · libur semester". */
+    val calendarWeek: Int = 1,
+    /** Interval cek tugas baru di latar belakang, dalam menit. */
+    val syncIntervalMinutes: Int = SyncInterval.DEFAULT_MINUTES,
+    val calendarLabel: String = "",
     val lastSyncLabel: String = "Belum disinkronkan",
     val confirmLogoutVisible: Boolean = false,
-    val appVersion: String = "",
 )
 
 class SettingsViewModel(
@@ -72,14 +77,15 @@ class SettingsViewModel(
     fun reload() {
         viewModelScope.launch {
             val lastSyncMs = container.database.syncMetaDao().getValue(TaskSyncEngine.KEY_LAST_SYNC_AT)?.toLongOrNull()
-            val manualWeek = container.database.syncMetaDao().getValue(TaskSyncEngine.KEY_MANUAL_WEEK)?.toIntOrNull()
+            val position = AcademicCalendar.positionAt(DateUtils.currentTimeWib().toLocalDate())
             _state.value = SettingsUiState(
                 user = container.sessionStore.load()?.user,
                 themeMode = container.sessionStore.getThemeMode(),
                 reminderRules = container.sessionStore.getReminderRules(),
-                manualWeek = manualWeek,
+                calendarWeek = position.week,
+                syncIntervalMinutes = SyncInterval.get(appContext),
+                calendarLabel = DashboardMetricsCalculator.semesterLabel(position),
                 lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs),
-                appVersion = AppUpdater(appContext).installedVersion,
             )
             healStudentName()
         }
@@ -95,6 +101,12 @@ class SettingsViewModel(
         } catch (_: Exception) {
             // Offline/sesi bermasalah: tetap tampilkan nama yang tersimpan.
         }
+    }
+
+    fun setSyncInterval(minutes: Int) {
+        SyncInterval.set(appContext, minutes)
+        NewTaskWorker.schedulePeriodic(appContext)
+        _state.value = _state.value.copy(syncIntervalMinutes = SyncInterval.normalize(minutes))
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -137,16 +149,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             val tasks = container.database.taskDao().getAllOnce()
             container.deadlineScheduler.rescheduleAll(tasks, ReminderRules.enabledOffsets(next))
-        }
-    }
-
-    fun setManualWeek(week: Int?) {
-        _state.value = _state.value.copy(manualWeek = week)
-        viewModelScope.launch {
-            container.database.syncMetaDao().putValue(
-                TaskSyncEngine.KEY_MANUAL_WEEK,
-                week?.toString().orEmpty(),
-            )
         }
     }
 

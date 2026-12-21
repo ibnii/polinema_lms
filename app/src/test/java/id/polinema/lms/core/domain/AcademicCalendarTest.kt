@@ -1,0 +1,57 @@
+package id.polinema.lms.core.domain
+
+import id.polinema.lms.core.domain.AcademicCalendar.Phase
+import id.polinema.lms.core.domain.AcademicCalendar.Term
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class AcademicCalendarTest {
+
+    private fun at(y: Int, m: Int, d: Int) = AcademicCalendar.positionAt(LocalDate.of(y, m, d))
+
+    private fun assertAt(date: AcademicCalendar.Position, label: String, week: Int, phase: Phase) {
+        assertEquals(label, date.semester.label)
+        assertEquals(week, date.week)
+        assertEquals(phase, date.phase)
+    }
+
+    @Test
+    fun ganjil2026FollowsOfficialCalendar() {
+        assertAt(at(2026, 8, 24), "Ganjil 2026/2027", 1, Phase.LECTURE) // Sen 24 Agu: hari pertama
+        assertAt(at(2026, 8, 30), "Ganjil 2026/2027", 2, Phase.LECTURE) // Minggu 30 Agu: baris minggu ke-2
+        assertAt(at(2026, 12, 11), "Ganjil 2026/2027", 16, Phase.LECTURE)
+        assertAt(at(2026, 12, 18), "Ganjil 2026/2027", 16, Phase.EXAM) // Jum 18 Des: minggu ke-17 (UAS)
+        assertAt(at(2026, 12, 21), "Ganjil 2026/2027", 16, Phase.HOLIDAY)
+        assertAt(at(2027, 2, 6), "Ganjil 2026/2027", 16, Phase.HOLIDAY)
+        assertFalse(at(2026, 9, 1).semester.isEstimate)
+    }
+
+    @Test
+    fun genap2027SkipsLebaranBreakLikeOfficialCalendar() {
+        assertAt(at(2027, 2, 7), "Genap 2026/2027", 1, Phase.LECTURE) // baris 7–13 Feb = minggu 1
+        assertAt(at(2027, 2, 28), "Genap 2026/2027", 4, Phase.LECTURE)
+        assertAt(at(2027, 3, 6), "Genap 2026/2027", 4, Phase.LECTURE)
+        assertAt(at(2027, 3, 10), "Genap 2026/2027", 4, Phase.BREAK) // Idul Fitri: tanpa nomor
+        assertAt(at(2027, 3, 17), "Genap 2026/2027", 4, Phase.BREAK)
+        assertAt(at(2027, 3, 21), "Genap 2026/2027", 5, Phase.LECTURE) // 21 Mar = minggu 5
+        assertAt(at(2027, 4, 18), "Genap 2026/2027", 9, Phase.LECTURE)
+        assertAt(at(2027, 5, 30), "Genap 2026/2027", 15, Phase.LECTURE)
+        assertAt(at(2027, 6, 7), "Genap 2026/2027", 16, Phase.LECTURE)
+        assertAt(at(2027, 6, 15), "Genap 2026/2027", 16, Phase.EXAM) // 13–19 Jun = minggu 17
+        assertAt(at(2027, 6, 21), "Genap 2026/2027", 16, Phase.HOLIDAY)
+        assertAt(at(2027, 8, 20), "Genap 2026/2027", 16, Phase.HOLIDAY)
+    }
+
+    @Test
+    fun otherYearsUseEstimatedStartDates() {
+        val ganjil = AcademicCalendar.semester(2027, Term.GANJIL)
+        assertEquals(LocalDate.of(2027, 8, 23), ganjil.firstDay) // Senin ke-4 Agustus
+        assertTrue(ganjil.isEstimate)
+        assertAt(at(2027, 8, 23), "Ganjil 2027/2028", 1, Phase.LECTURE)
+        assertEquals(LocalDate.of(2028, 2, 14), AcademicCalendar.semester(2027, Term.GENAP).firstDay) // Senin ke-2 Feb
+        assertAt(at(2028, 1, 10), "Ganjil 2027/2028", 16, Phase.HOLIDAY)
+    }
+}

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.ui.components.Dp4
 import id.polinema.lms.core.ui.components.ScreenHeader
@@ -48,6 +51,10 @@ fun MoreMenuScreen(
     onOpenGrades: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    installedVersion: String,
+    /** Versi baru yang tersedia; bukan null = tampilkan titik merah. */
+    availableUpdate: String?,
+    onOpenUpdate: () -> Unit,
 ) {
     val colors = PolinemaTheme.colors
     Column(
@@ -96,6 +103,34 @@ fun MoreMenuScreen(
                 MenuRow(Icons.AutoMirrored.Outlined.Chat, colors.primarySoftFg, colors.primarySoftBg, "Pesan Moodle", "Chat dengan dosen dan teman sekelas", onOpenChat)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
                 MenuRow(Icons.Outlined.Settings, colors.draftAmberFg, colors.draftAmberBg, "Pengaturan", "Pengingat, tema, baterai, dan akun", onOpenSettings)
+            }
+
+            Box {
+                WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
+                    MenuRow(
+                        icon = Icons.Outlined.SystemUpdate,
+                        tint = colors.primarySoftFg,
+                        tintBg = colors.primarySoftBg,
+                        title = "Pembaruan Aplikasi",
+                        subtitle = availableUpdate?.let { "Versi $it tersedia · terpasang v$installedVersion" }
+                            ?: "Versi terpasang v$installedVersion",
+                        onClick = onOpenUpdate,
+                    )
+                }
+                if (availableUpdate != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 12.dp)
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceCard)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(colors.dangerFg)
+                            .semantics { contentDescription = "Pembaruan tersedia" },
+                    )
+                }
             }
 
             Row(

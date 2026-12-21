@@ -62,17 +62,22 @@ class NewTaskWorker(
         private const val UNIQUE_WORK_NAME = "polinema_new_task_sync"
         private const val MAX_ATTEMPTS = 3
 
+        /**
+         * Jadwalkan cek tugas baru sesuai [SyncInterval]. UPDATE (bukan KEEP) agar interval baru
+         * dari Pengaturan langsung berlaku tanpa mengulang hitungan dari nol.
+         */
         fun schedulePeriodic(context: Context) {
+            val intervalMinutes = SyncInterval.get(context).toLong()
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val req = PeriodicWorkRequestBuilder<NewTaskWorker>(15, TimeUnit.MINUTES)
+            val req = PeriodicWorkRequestBuilder<NewTaskWorker>(intervalMinutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 req,
             )
         }

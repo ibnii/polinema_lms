@@ -189,7 +189,7 @@ fun DashboardScreen(
                 }
 
                 item(key = "week") {
-                    WarmCard(contentPadding = Dp4.Compact) { SemesterRibbon(currentWeek = state.currentWeek) }
+                    WarmCard(contentPadding = Dp4.Compact) { SemesterRibbon(currentWeek = state.currentWeek, semesterLabel = state.semesterLabel) }
                 }
 
                 if (state.upcoming.isNotEmpty()) {

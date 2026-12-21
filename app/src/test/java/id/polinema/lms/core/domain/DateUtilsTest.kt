@@ -37,11 +37,4 @@ class DateUtilsTest {
         assertEquals("Terlewat 12 mnt", display.relativeLabel)
         assertEquals(UrgencyLevel.OVERDUE, display.urgency)
     }
-
-    @Test
-    fun infersCurrentWeekClampedToOneToSixteen() {
-        assertEquals(12, DateUtils.inferCurrentWeek(listOf("Pertemuan 3", "Minggu 12 - Praktikum", "Minggu 8")))
-        assertEquals(16, DateUtils.inferCurrentWeek(listOf("Pertemuan 20")))
-        assertEquals(1, DateUtils.inferCurrentWeek(emptyList()))
-    }
 }

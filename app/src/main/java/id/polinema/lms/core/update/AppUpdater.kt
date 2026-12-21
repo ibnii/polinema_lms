@@ -66,9 +66,17 @@ class AppUpdater(
     suspend fun checkForUpdate(): ReleaseInfo? = withContext(Dispatchers.IO) {
         val body = fetchText(latestReleaseUrl, accept = "application/vnd.github+json")
         prefs.edit().putLong(KEY_LAST_CHECK_AT, System.currentTimeMillis()).apply()
-        val release = parseLatestRelease(body) ?: return@withContext null
-        release.takeIf { isNewer(it.versionName, installedVersion) }
+        val release = parseLatestRelease(body)?.takeIf { isNewer(it.versionName, installedVersion) }
+        prefs.edit().putString(KEY_AVAILABLE_VERSION, release?.versionName).apply()
+        release
     }
+
+    /**
+     * Versi lebih baru yang ditemukan pengecekan terakhir (untuk titik merah di menu), atau null.
+     * Otomatis null lagi setelah versi itu terpasang.
+     */
+    fun availableVersion(): String? =
+        prefs.getString(KEY_AVAILABLE_VERSION, null)?.takeIf { isNewer(it, installedVersion) }
 
     fun lastCheckAtMs(): Long = prefs.getLong(KEY_LAST_CHECK_AT, 0L)
 
@@ -198,6 +206,7 @@ class AppUpdater(
         private const val PREFS = "polinema_app_update"
         private const val KEY_LAST_CHECK_AT = "last_check_at"
         private const val KEY_NOTIFIED_TAG = "notified_tag"
+        private const val KEY_AVAILABLE_VERSION = "available_version"
         private const val KEY_PROMPT_DISMISSED_TAG = "prompt_dismissed_tag"
         private const val KEY_PROMPT_DISMISSED_AT = "prompt_dismissed_at"
 
