@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +79,9 @@ import id.polinema.lms.feature.grades.GradesScreen
 import id.polinema.lms.feature.grades.GradesViewModel
 import id.polinema.lms.feature.more.MoreMenuScreen
 import id.polinema.lms.feature.settings.SettingsScreen
+import id.polinema.lms.core.update.AppUpdater
+import id.polinema.lms.core.update.ReleaseInfo
+import id.polinema.lms.feature.update.UpdatePromptDialog
 import id.polinema.lms.feature.update.UpdateScreen
 import id.polinema.lms.feature.update.UpdateViewModel
 import id.polinema.lms.feature.settings.SettingsViewModel
@@ -162,6 +167,42 @@ fun PolinemaNavHost(
         if (openUpdate) {
             onUpdateLinkConsumed()
             navController.navigate("update") { launchSingleTop = true }
+        }
+    }
+
+    // Cek rilis baru sekali tiap aplikasi dibuka; tampilkan pop up bila ada versi lebih baru.
+    val updater = remember { AppUpdater(appContext) }
+    var promptRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    LaunchedEffect(Unit) {
+        if (updater.isDebugBuild) return@LaunchedEffect
+        val release = try {
+            updater.checkForUpdate()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // offline / batas API GitHub: diam saja, worker berkala tetap memberi notifikasi.
+        } ?: return@LaunchedEffect
+        if (updater.shouldPrompt(release.tag)) {
+            updater.markNotified(release.tag) // pop up sudah tampil: notifikasi versi ini tidak perlu lagi.
+            promptRelease = release
+        }
+    }
+    promptRelease?.let { release ->
+        if (currentRoute == "update") {
+            promptRelease = null
+        } else {
+            UpdatePromptDialog(
+                release = release,
+                installedVersion = updater.installedVersion,
+                onUpdate = {
+                    promptRelease = null
+                    navController.navigate("update") { launchSingleTop = true }
+                },
+                onLater = {
+                    updater.markPromptDismissed(release.tag)
+                    promptRelease = null
+                },
+            )
         }
     }
 

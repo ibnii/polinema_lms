@@ -72,6 +72,22 @@ class AppUpdater(
 
     fun lastCheckAtMs(): Long = prefs.getLong(KEY_LAST_CHECK_AT, 0L)
 
+    /** Pop up pembaruan perlu tampil untuk [tag]? (belum pernah ditunda, atau penundaan sudah lewat). */
+    fun shouldPrompt(tag: String, nowMs: Long = System.currentTimeMillis()): Boolean = shouldPrompt(
+        tag = tag,
+        dismissedTag = prefs.getString(KEY_PROMPT_DISMISSED_TAG, null),
+        dismissedAtMs = prefs.getLong(KEY_PROMPT_DISMISSED_AT, 0L),
+        nowMs = nowMs,
+    )
+
+    /** "Nanti": jangan tampilkan pop up versi ini lagi selama [PROMPT_SNOOZE_MS]. */
+    fun markPromptDismissed(tag: String, nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit()
+            .putString(KEY_PROMPT_DISMISSED_TAG, tag)
+            .putLong(KEY_PROMPT_DISMISSED_AT, nowMs)
+            .apply()
+    }
+
     /** Tandai versi yang sudah diberitahukan agar notifikasi tidak berulang. @return true bila baru. */
     fun markNotified(tag: String): Boolean {
         if (prefs.getString(KEY_NOTIFIED_TAG, null) == tag) return false
@@ -182,6 +198,14 @@ class AppUpdater(
         private const val PREFS = "polinema_app_update"
         private const val KEY_LAST_CHECK_AT = "last_check_at"
         private const val KEY_NOTIFIED_TAG = "notified_tag"
+        private const val KEY_PROMPT_DISMISSED_TAG = "prompt_dismissed_tag"
+        private const val KEY_PROMPT_DISMISSED_AT = "prompt_dismissed_at"
+
+        /** Setelah "Nanti", pop up versi yang sama muncul lagi paling cepat 24 jam kemudian. */
+        const val PROMPT_SNOOZE_MS = 24L * 60 * 60 * 1000
+
+        fun shouldPrompt(tag: String, dismissedTag: String?, dismissedAtMs: Long, nowMs: Long): Boolean =
+            tag != dismissedTag || nowMs - dismissedAtMs !in 0 until PROMPT_SNOOZE_MS
 
         /** Host GitHub yang boleh dipakai untuk unduhan (aset rilis dialihkan ke CDN GitHub). */
         private val TRUSTED_HOSTS = setOf(
