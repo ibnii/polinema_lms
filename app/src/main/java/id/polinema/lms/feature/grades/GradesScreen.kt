@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,11 +35,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.scraper.MoodleUrlSecurity
+import id.polinema.lms.core.ui.theme.PolinemaSemanticColors
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 
 @Composable
@@ -113,6 +116,8 @@ fun GradesScreen(
                     }
                 }
 
+                errorItem(state.errorMessage, colors)
+
                 items(report.items, key = { it.id }) { item ->
                     Surface(
                         shape = CardShape,
@@ -138,7 +143,7 @@ fun GradesScreen(
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = colors.textSecondary,
                             )
-                            val fb = MoodleUrlSecurity.htmlToReadableText(item.feedbackHtml)
+                            val fb = remember(item.feedbackHtml) { MoodleUrlSecurity.htmlToReadableText(item.feedbackHtml) }
                             if (fb.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(fb, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
@@ -176,18 +181,7 @@ fun GradesScreen(
                 }
             }
 
-            if (state.errorMessage != null) {
-                item {
-                    Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
-                        Text(
-                            text = state.errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.dangerFg,
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        )
-                    }
-                }
-            }
+            errorItem(state.errorMessage, colors)
 
             items(displayed, key = { it.courseId }) { row ->
                 Surface(
@@ -215,6 +209,20 @@ fun GradesScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.errorItem(message: String?, colors: PolinemaSemanticColors) {
+    if (message == null) return
+    item {
+        Surface(shape = RoundedCornerShape(16.dp), color = colors.dangerBg) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.dangerFg,
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+            )
         }
     }
 }

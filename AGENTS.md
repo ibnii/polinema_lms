@@ -24,9 +24,9 @@ polinema_lms/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
     │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
     │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), LocalFileWiper
-    │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect, DownloadPaths
+    │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, RequestPriority (verifikasi latar mengalah pada permintaan pengguna), SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SiakadPresensiScraper (AJAX load_DataPresensiPerSemester per semester), SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
-    │   ├── database/                # AppDatabase, Entities, DAOs
+    │   ├── database/                # AppDatabase (v3, AutoMigration), Entities, DAOs, PageCache (isi layar per akun: detail tugas, nilai, chat)
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
@@ -36,7 +36,7 @@ polinema_lms/
         ├── dashboard/               # DashboardScreen (kalender akademik bulanan dengan keterangan tanggal merah, Minggu N/16, KPI, prioritas)
         ├── tasks/                   # TasksScreen (filter status & minggu kuliah, search, verifikasi Moodle)
         ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
-        ├── assignment/              # AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
+        ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
@@ -70,3 +70,14 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
    - Updater menolak APK yang sertifikat penandatangannya berbeda dari aplikasi terpasang.
    - Build rilis memakai R8 (`proguard-rules.pro`).
    - Aksi GitHub dikunci ke SHA commit.
+10. **Loading cepat:**
+   - Parsing Jsoup/JSON di scraper wajib di `Dispatchers.Default`, jangan di main thread.
+   - Layar menampilkan `PageCache`/Room dulu, lalu memperbarui di latar. Kembali ke tugas/matkul yang sama dalam `PageCache.FRESH_MS` (2 menit) tidak memuat ulang.
+   - Form pengumpulan hanya boleh tampil dan dikirim saat `SubmissionFormState.READY` (data baru dari Moodle), tidak pernah dari cache. Isian yang belum disimpan tidak boleh hilang saat dimuat ulang.
+   - `TaskSyncEngine.syncTasks(onTasksReady)`: indikator loading berhenti saat daftar tugas tersimpan; verifikasi Moodle menyusul di latar.
+   - GET halaman dibatasi 35 detik total (`PAGE_CALL_TIMEOUT_SECONDS`), timeout diulang sekali. DNS yang macet ikut terpotong.
+   - Hasil verifikasi Moodle berlaku 30 menit (10 menit bila deadline < 24 jam). Refresh manual wajib memakai `forceVerify = true`.
+   - Login selesai setelah SiAkad berhasil. SPADA/Moodle disambungkan oleh permintaan pertama (`SessionCoordinator.ensureSession`), jadi `lastAuthEpochMs = 0` berarti belum tersambung.
+   - Berkas unduhan dipakai lagi bila ETag-nya sama atau revisinya ada di URL (`DownloadPaths.isImmutable`).
+   - ViewModel di `PolinemaNavHost` dibuat `lazy`; jangan melakukan I/O atau dekripsi di konstruktornya.
+   - `app/src/main/baseline-prof.txt` adalah Baseline Profile aplikasi.

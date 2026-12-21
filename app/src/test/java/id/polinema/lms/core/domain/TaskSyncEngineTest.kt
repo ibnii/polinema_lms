@@ -222,6 +222,105 @@ class TaskSyncEngineTest {
         assertEquals(TaskStatus.PENDING, db.taskDao().getByCmid("402")?.status)
     }
 
+    @Test
+    fun tasksAreReadyBeforeVerificationAndNewRefreshDoesNotWaitForIt() = kotlinx.coroutines.runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = engineWith({ listOf(sampleTask("501", TaskStatus.PENDING, isWrongClass = false)) }) {
+            gate.await()
+            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.SUBMITTED, null, false)
+        }
+        val firstReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val secondReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.withTimeout(5_000) {
+            val first = launch { engine.syncTasks(nowMs = 1_000L, onTasksReady = { firstReady.complete(Unit) }) }
+            firstReady.await()
+            assertEquals(TaskStatus.PENDING, db.taskDao().getByCmid("501")?.status)
+            assertEquals("1000", db.syncMetaDao().getValue(TaskSyncEngine.KEY_LAST_SYNC_AT))
+
+            val second = launch { engine.syncTasks(nowMs = 2_000L, onTasksReady = { secondReady.complete(Unit) }) }
+            secondReady.await()
+
+            gate.complete(Unit)
+            first.join()
+            second.join()
+        }
+        assertEquals(TaskStatus.SUBMITTED, db.taskDao().getByCmid("501")?.status)
+    }
+
+    @Test
+    fun newTaskIsStillReportedWhenItsVerificationWasCancelled() = kotlinx.coroutines.runBlocking {
+        var remote = listOf(sampleTask("601", TaskStatus.PENDING, isWrongClass = false))
+        var block = false
+        val engine = engineWith({ remote }) {
+            if (block) kotlinx.coroutines.awaitCancellation()
+            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+        }
+        engine.syncTasks(nowMs = 1_000L)
+        remote = remote + sampleTask("602", TaskStatus.PENDING, isWrongClass = false)
+        block = true
+        val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val job = launch { engine.syncTasks(nowMs = 2_000L, onTasksReady = { ready.complete(Unit) }) }
+        ready.await()
+        job.cancel()
+        job.join()
+        block = false
+        assertEquals(listOf("602"), engine.syncTasks(nowMs = 3_000L).newTasks.map { it.cmid })
+        assertTrue(engine.syncTasks(nowMs = 4_000L).newTasks.isEmpty())
+    }
+
+    @Test
+    fun skipsRecentlyVerifiedTasksUnlessForced() = runTest {
+        var calls = 0
+        val engine = engineWith({ listOf(sampleTask("701", TaskStatus.PENDING, isWrongClass = false)) }) {
+            calls++
+            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+        }
+        engine.syncTasks(nowMs = 1_000L)
+        engine.syncTasks(nowMs = 2_000L)
+        assertEquals(1, calls)
+        assertTrue(db.taskDao().getByCmid("701")!!.verified)
+        engine.syncTasks(nowMs = 3_000L, forceVerify = true)
+        assertEquals(2, calls)
+        engine.syncTasks(nowMs = 3_000L + TaskReconciler.VERIFICATION_TTL_MS)
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun coursesAndTasksAreFetchedTogetherAndCoursesSurviveTaskFailure() = kotlinx.coroutines.runBlocking {
+        val tasksStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = TaskSyncEngine(
+            taskDao = db.taskDao(),
+            courseDao = db.courseDao(),
+            notificationLogDao = db.notificationLogDao(),
+            syncMetaDao = db.syncMetaDao(),
+            fetchTasks = { tasksStarted.complete(Unit); throw java.io.IOException("putus") },
+            // Hanya selesai bila pengambilan tugas sudah dimulai (tidak berurutan).
+            fetchCourses = {
+                tasksStarted.await()
+                listOf(id.polinema.lms.core.model.CourseSummary(id = "9", title = "Basis Data", rawTitle = "Basis Data", classCode = null, url = "", colorToken = "blue"))
+            },
+            verifyTask = { _, _ -> error("tidak dipanggil") },
+        )
+        val result = kotlinx.coroutines.withTimeout(5_000) { runCatching { engine.syncTasks(nowMs = 1_000L) } }
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
+        assertEquals(listOf("9"), db.courseDao().getAllOnce().map { it.id })
+    }
+
+    private fun engineWith(
+        tasks: () -> List<TaskItem>,
+        verify: suspend (String) -> id.polinema.lms.core.scraper.VerifiedTaskStatus,
+    ) = TaskSyncEngine(
+        taskDao = db.taskDao(),
+        courseDao = db.courseDao(),
+        notificationLogDao = db.notificationLogDao(),
+        syncMetaDao = db.syncMetaDao(),
+        fetchTasks = { tasks() to "TI 2G" },
+        fetchCourses = { emptyList() },
+        verifyTask = { cmid, _ -> verify(cmid) },
+        limiter = AdaptiveConcurrencyLimiter(minSpacingMs = 0),
+        retryBackoffMs = 0,
+    )
+
     private fun sampleTask(cmid: String, status: TaskStatus, isWrongClass: Boolean) = TaskItem(
         id = "mod_$cmid",
         cmid = cmid,

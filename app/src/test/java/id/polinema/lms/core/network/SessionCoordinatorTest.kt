@@ -1,16 +1,22 @@
 package id.polinema.lms.core.network
 
 import id.polinema.lms.core.model.UserProfile
+import id.polinema.lms.core.scraper.SiakadAuthResult
 import id.polinema.lms.core.scraper.SiakadPresensiScraper
+import id.polinema.lms.core.scraper.SiakadScraper
 import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.security.InMemorySessionStore
 import id.polinema.lms.core.security.SessionCredentials
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -104,6 +110,41 @@ class SessionCoordinatorTest {
 
         assertEquals("BUDI SANTOSO", healed?.name)
         assertEquals("BUDI SANTOSO", store.load()?.user?.name)
+    }
+
+    @Test
+    fun loginReturnsBeforeSpadaHandshakeAndFirstRequestsConnectOnce() = runTest {
+        val siakad = MockWebServer().apply { start() }
+        try {
+            val base = siakad.url("/").toString().trimEnd('/')
+            siakad.enqueue(MockResponse().setHeader("Set-Cookie", "ci_session=s1; Path=/").setBody("login"))
+            siakad.enqueue(MockResponse().setBody("{\"output\":\"ok\"}"))
+            siakad.enqueue(MockResponse().setBody("<html><body>beranda</body></html>"))
+            val store = InMemorySessionStore()
+            val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+            val client = PolinemaHttpClient(jar)
+            val spada = SpadaScraper(client, spadaServer.url("/spada/").toString(), moodleServer.url("/").toString())
+            val coordinator = SessionCoordinator(store, client, jar, SiakadScraper(client, base), spada)
+
+            assertTrue(coordinator.login("2441", "rahasia") is SiakadAuthResult.Success)
+            assertEquals("2441", store.load()?.user?.nim)
+            assertEquals(0, spadaServer.requestCount)
+
+            spadaServer.enqueue(MockResponse().setBody("<script>var IDXPG = 'tok123';</script>"))
+            spadaServer.enqueue(MockResponse().setHeader("Set-Cookie", "POLIMASPADA=fresh; Path=/").setBody("ok"))
+            spadaServer.enqueue(MockResponse().setBody("ok"))
+            moodleServer.enqueue(MockResponse().setHeader("Set-Cookie", "MoodleSession=freshM; Path=/").setBody("beranda"))
+            moodleServer.enqueue(MockResponse().setBody("isi"))
+            moodleServer.enqueue(MockResponse().setBody("isi"))
+            val url = moodleServer.url("/mod/assign/view.php?id=9").toString()
+            val pages = coroutineScope { List(2) { async { coordinator.fetchMoodleHtml(url) } }.awaitAll() }
+
+            assertEquals(listOf("isi", "isi"), pages)
+            assertEquals(3, spadaServer.requestCount)
+            assertTrue(store.load()!!.lastAuthEpochMs > 0L)
+        } finally {
+            siakad.shutdown()
+        }
     }
 
     @Test

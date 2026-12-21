@@ -13,12 +13,14 @@ import java.net.SocketTimeoutException
  *
  * - GET/HEAD: retry pada [SocketTimeoutException] / gagal konek / HTTP 502-504, dengan backoff
  *   eksponensial (menghormati `Retry-After` yang kecil).
+ *   Timeout hanya diulang [maxTimeoutRetries] kali karena tiap percobaan sudah menunggu belasan detik.
  * - POST & metode lain: **hanya** retry bila koneksi belum pernah terbentuk ([ConnectException]),
  *   sehingga form/unggahan tidak pernah terkirim dua kali.
  * - Berhenti segera bila call dibatalkan (coroutine dibatalkan).
  */
 class TransientRetryInterceptor(
     private val maxRetries: Int = 2,
+    private val maxTimeoutRetries: Int = 1,
     private val baseBackoffMs: Long = 400L,
     private val maxRetryAfterMs: Long = 3_000L,
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
@@ -28,6 +30,7 @@ class TransientRetryInterceptor(
         val request = chain.request()
         val idempotent = request.method == "GET" || request.method == "HEAD"
         var attempt = 0
+        var timeouts = 0
         while (true) {
             val response: Response
             try {
@@ -36,7 +39,7 @@ class TransientRetryInterceptor(
                 val retryable = when {
                     chain.call().isCanceled() -> false
                     e is ConnectException || e is NoRouteToHostException -> true
-                    idempotent && e is SocketTimeoutException -> true
+                    idempotent && e is SocketTimeoutException -> timeouts++ < maxTimeoutRetries
                     else -> false
                 }
                 if (!retryable || attempt >= maxRetries) throw e

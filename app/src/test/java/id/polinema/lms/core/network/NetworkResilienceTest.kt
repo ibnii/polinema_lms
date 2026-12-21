@@ -53,6 +53,50 @@ class NetworkResilienceTest {
     }
 
     @Test
+    fun timeoutIsRetriedOnlyOnce() {
+        var calls = 0
+        val failing = okhttp3.OkHttpClient.Builder()
+            .addInterceptor(TransientRetryInterceptor(sleeper = {}))
+            .addInterceptor { calls++; throw java.net.SocketTimeoutException("timeout") }
+            .build()
+        val request = okhttp3.Request.Builder().url(server.url("/slow")).build()
+        assertTrue(runCatching { failing.newCall(request).execute() }.isFailure)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun stuckDnsLookupDoesNotOutliveTheDeadline() = runBlocking {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val stuckDns = object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                throw java.net.UnknownHostException(hostname)
+            }
+        }
+        val limited = PolinemaHttpClient(
+            PersistentCookieJar(allowedHosts = setOf("macet.test")),
+            pageCallTimeoutMs = 300,
+            dns = stuckDns,
+        )
+        val started = System.currentTimeMillis()
+        val failure = runCatching { limited.get("http://macet.test/") }.exceptionOrNull()
+        assertTrue("$failure", failure is java.net.SocketTimeoutException)
+        assertTrue(System.currentTimeMillis() - started < 3_000)
+        release.countDown()
+    }
+
+    @Test
+    fun pageLoadHasOverallDeadline() = runBlocking {
+        val jar = PersistentCookieJar(allowedHosts = setOf(server.hostName))
+        val limited = PolinemaHttpClient(jar, pageCallTimeoutMs = 300)
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+        val started = System.currentTimeMillis()
+        assertTrue(runCatching { limited.get(server.url("/slow").toString()) }.isFailure)
+        assertTrue(System.currentTimeMillis() - started < 3_000)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun coroutineCancellationCancelsInFlightRequest() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
         val started = System.currentTimeMillis()

@@ -3,8 +3,11 @@ package id.polinema.lms.core.network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -17,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
@@ -45,9 +49,14 @@ class PolinemaHttpClient(
     followRedirects: Boolean = true,
     trustManager: X509TrustManager? = null,
     retryInterceptor: Interceptor? = TransientRetryInterceptor(),
+    dns: Dns = Dns.SYSTEM,
+    private val pageCallTimeoutMs: Long = PAGE_CALL_TIMEOUT_SECONDS * 1_000L,
 ) {
     private val client: OkHttpClient = OkHttpClient.Builder()
+        // Bawaan 5 per host bisa habis dipakai verifikasi latar (maks. 6) sehingga halaman pengguna antre.
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
         .cookieJar(cookieJar)
+        .dns(dns)
         .followRedirects(followRedirects)
         .followSslRedirects(followRedirects)
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -62,7 +71,18 @@ class PolinemaHttpClient(
         }
         .build()
 
-    private val noRedirectClient: OkHttpClient = client.newBuilder()
+    /**
+     * Untuk membuka halaman (GET): batas tunggu lebih pendek, dan [PAGE_CALL_TIMEOUT_SECONDS]
+     * membatasi seluruh percobaan (redirect + retry) supaya layar tidak menunggu tanpa akhir.
+     * Unggah, kirim form, dan unduh berkas tetap memakai [client].
+     */
+    private val pageClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(PAGE_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(PAGE_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(pageCallTimeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    private val noRedirectClient: OkHttpClient = pageClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -98,8 +118,14 @@ class PolinemaHttpClient(
             .header("User-Agent", USER_AGENT)
             .get()
         for ((k, v) in headers) builder.header(k, v)
-        val activeClient = if (followRedirects) client else noRedirectClient
-        return activeClient.newCall(builder.build()).awaitData()
+        val activeClient = if (followRedirects) pageClient else noRedirectClient
+        // callTimeout OkHttp tidak bisa memutus pencarian DNS yang macet, jadi dibatasi juga di sini.
+        // Dispatchers.Default: batasnya selalu waktu nyata.
+        return withContext(Dispatchers.Default) {
+            withTimeoutOrNull(pageCallTimeoutMs + TIMEOUT_GRACE_MS) {
+                activeClient.newCall(builder.build()).awaitData()
+            }
+        } ?: throw SocketTimeoutException("Server kampus tidak merespons. Periksa koneksi internet lalu coba lagi.")
     }
 
     /**
@@ -176,23 +202,43 @@ class PolinemaHttpClient(
         return client.newCall(reqBuilder.build()).awaitData()
     }
 
+    /**
+     * @param reuseCached tanya server dengan ETag tersimpan: bila isinya sama (304), atau server tidak
+     *   terjangkau, [targetFile] yang sudah ada dipakai lagi tanpa mengunduh ulang.
+     */
     suspend fun downloadToFile(
         url: String,
         targetFile: File,
         maxBytes: Long = MAX_DOWNLOAD_BYTES,
+        reuseCached: Boolean = false,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             targetFile.parentFile?.mkdirs()
+            val etagFile = File(targetFile.path + ".etag")
+            val hasCached = reuseCached && targetFile.length() > 0L
+            val cachedEtag = if (hasCached && etagFile.exists()) etagFile.readText().ifBlank { null } else null
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
                 .get()
+                .apply { if (cachedEtag != null) header("If-None-Match", cachedEtag) }
                 .build()
             // Tulis ke berkas sementara dulu: unduhan yang terputus tidak meninggalkan berkas
             // setengah jadi yang nanti dianggap cache valid.
             val partial = File(targetFile.path + ".part")
             try {
-                client.newCall(req).execute().use { res ->
+                val response = try {
+                    client.newCall(req).execute()
+                } catch (e: IOException) {
+                    if (hasCached) return@runCatching targetFile
+                    throw e
+                }
+                val etag = response.use { res ->
+                    if (cachedEtag != null && res.code == 304) return@runCatching targetFile
+                    // Moodle membandingkan hash isinya persis, tanpa awalan "W/" dari proxy.
+                    val newEtag = res.header("ETag")?.removePrefix("W/")
+                    // Server kampus sering membalas 200 (bukan 304) walau isinya sama: cukup baca header-nya.
+                    if (cachedEtag != null && res.isSuccessful && newEtag == cachedEtag) return@runCatching targetFile
                     if (res.request.url.toString().contains("/login/index.php", ignoreCase = true) || res.code == 401) {
                         throw SessionExpiredException()
                     }
@@ -220,9 +266,12 @@ class PolinemaHttpClient(
                             }
                         }
                     }
+                    newEtag
                 }
+                etagFile.delete()
                 targetFile.delete()
                 if (!partial.renameTo(targetFile)) error("Gagal menyimpan berkas unduhan.")
+                if (etag != null) etagFile.writeText(etag)
             } finally {
                 partial.delete()
             }
@@ -263,6 +312,14 @@ class PolinemaHttpClient(
     companion object {
         /** Batas satu unduhan agar penyimpanan HP tidak penuh oleh berkas tak terduga. */
         const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
+
+        private const val MAX_REQUESTS_PER_HOST = 10
+        private const val PAGE_CONNECT_TIMEOUT_SECONDS = 10L
+        private const val PAGE_READ_TIMEOUT_SECONDS = 15L
+
+        /** Waktu tunggu terlama untuk satu halaman, termasuk redirect dan retry. */
+        const val PAGE_CALL_TIMEOUT_SECONDS = 35L
+        private const val TIMEOUT_GRACE_MS = 500L
 
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"

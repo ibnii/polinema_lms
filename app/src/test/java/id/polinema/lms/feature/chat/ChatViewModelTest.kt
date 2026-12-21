@@ -39,4 +39,27 @@ class ChatViewModelTest {
         vm.load(10L)
         assertEquals("Draft untuk 10", vm.state.value.draftText)
     }
+
+    @Test
+    fun showsCachedMessagesWhileLoadingAndKeepsMessageSentMeanwhile() = runTest {
+        val old = ChatMessage(1L, 2L, "lama", "lama", 100L)
+        val fresh = ChatMessage(2L, 2L, "baru", "baru", 200L)
+        val sent = ChatMessage(3L, 1L, "balasan", "balasan", 300L)
+        lateinit var vm: ChatThreadController
+        var duringLoad = emptyList<String>()
+        vm = ChatThreadController(
+            loadMessages = {
+                duringLoad = vm.state.value.messages.map { it.textPlain }
+                vm.updateDraft("balasan")
+                vm.sendCurrentDraft(10L)
+                1L to listOf(old, fresh)
+            },
+            send = { _, _ -> sent },
+            markRead = {},
+            readCached = { 1L to listOf(old) },
+        )
+        vm.load(10L)
+        assertEquals(listOf("lama"), duringLoad)
+        assertEquals(listOf("lama", "baru", "balasan"), vm.state.value.messages.map { it.textPlain })
+    }
 }

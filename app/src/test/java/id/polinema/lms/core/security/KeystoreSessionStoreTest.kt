@@ -66,6 +66,26 @@ class KeystoreSessionStoreTest {
     }
 
     @Test
+    fun sessionIsDecryptedOnceAndFollowsSaveAndClear() {
+        SecureSessionStore(prefs(), FakeCipher()).save(creds)
+        var decrypts = 0
+        val counting = object : ValueCipher {
+            private val real = FakeCipher()
+            override fun encrypt(plaintext: String, associatedData: String) = real.encrypt(plaintext, associatedData)
+            override fun decrypt(ciphertext: String, associatedData: String) =
+                real.decrypt(ciphertext, associatedData).also { decrypts++ }
+        }
+        val store = SecureSessionStore(prefs(), counting)
+        repeat(3) { assertEquals(creds, store.load()) }
+        assertEquals(1, decrypts)
+        val updated = creds.copy(moodleSession = "M=3")
+        store.save(updated)
+        assertEquals(updated, store.load())
+        store.clear()
+        assertNull(store.load())
+    }
+
+    @Test
     fun valueMovedToAnotherKeyIsRejected() {
         val store = SecureSessionStore(prefs(), FakeCipher())
         store.setThemeMode(ThemeMode.DARK)

@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.model.TaskStatus
 import id.polinema.lms.core.network.SessionCoordinator
@@ -21,11 +23,11 @@ class MoodleAssignStatusScraper(
     private val coordinator: SessionCoordinator,
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
-    suspend fun verifyTaskStatus(cmid: String, userClass: String?): VerifiedTaskStatus {
+    suspend fun verifyTaskStatus(cmid: String, userClass: String?): VerifiedTaskStatus = withContext(Dispatchers.Default) {
         val url = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val res = coordinator.fetchMoodleResponse(url)
         if (res.code == 429 || res.code in 500..599) throw MoodleServerBusyException(res.code)
-        return parseStatus(res.body, res.finalUrl, userClass, cmid)
+        parseStatus(res.body, res.finalUrl, userClass, cmid)
     }
 
     companion object {

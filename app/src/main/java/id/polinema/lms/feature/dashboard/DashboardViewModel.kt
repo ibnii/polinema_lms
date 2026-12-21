@@ -14,12 +14,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 data class DashboardMetrics(
     val currentWeek: Int,
@@ -189,7 +192,9 @@ class DashboardViewModel(
             waitingCount = metrics.waitingCount,
             hasLoaded = true,
         )
-    }.combine(studentName) { s, name -> if (name.isBlank()) s else s.copy(studentName = name) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+    }.combine(studentName) { s, name -> if (name.isBlank()) s else s.copy(studentName = name) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
     init {
         refreshIfStale()
@@ -200,7 +205,7 @@ class DashboardViewModel(
     private fun healStudentName() {
         viewModelScope.launch {
             try {
-                container.sessionCoordinator.healProfileNameIfNeeded()?.let { studentName.value = it.name }
+                withContext(Dispatchers.Default) { container.sessionCoordinator.healProfileNameIfNeeded() }?.let { studentName.value = it.name }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -213,7 +218,7 @@ class DashboardViewModel(
         viewModelScope.launch {
             val last = container.database.syncMetaDao().getValue(TaskSyncEngine.KEY_LAST_SYNC_AT)?.toLongOrNull() ?: 0L
             if (System.currentTimeMillis() - last > 5 * 60_000L) {
-                refreshNow()
+                sync(forceVerify = false)
             }
         }
     }
@@ -225,14 +230,22 @@ class DashboardViewModel(
      * baru; hasil verifikasi yang sudah tersimpan per tugas tidak hilang. Keluar layar membatalkan
      * otomatis lewat `viewModelScope`.
      */
-    fun refreshNow() {
+    fun refreshNow() = sync(forceVerify = true)
+
+    private fun sync(forceVerify: Boolean) {
         val previous = refreshJob
         refreshing.value = true
         errorMsg.value = null
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             previous?.cancelAndJoin()
             try {
-                val summary = container.taskSyncEngine.syncTasks(verifyLimit = 10)
+                val self = coroutineContext[Job]
+                val summary = container.taskSyncEngine.syncTasks(
+                    verifyLimit = 10,
+                    forceVerify = forceVerify,
+                    // Daftar sudah tampil: verifikasi Moodle lanjut di latar tanpa indikator loading.
+                    onTasksReady = { if (refreshJob === self) refreshing.value = false },
+                )
                 if (summary.newTasks.isNotEmpty()) {
                     container.notificationHelper.notifyNewTasks(summary.newTasks)
                 }

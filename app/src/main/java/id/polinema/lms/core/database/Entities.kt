@@ -1,5 +1,6 @@
 package id.polinema.lms.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import id.polinema.lms.core.model.TaskStatus
@@ -31,6 +32,8 @@ data class TaskEntity(
     val verified: Boolean,
     val firstSeenAt: Long,
     val lastSyncedAt: Long,
+    /** Terakhir kali statusnya dicek ke Moodle; 0 = belum pernah. */
+    @ColumnInfo(defaultValue = "0") val verifiedAt: Long = 0L,
 )
 
 @Entity(tableName = "meetings")
@@ -51,6 +54,14 @@ data class NotificationLogEntity(
     val cmid: String,
     val type: String,
     val sentAt: Long,
+)
+
+/** Isi layar terakhir (JSON) per akun; lihat [PageCache]. */
+@Entity(tableName = "page_cache")
+data class PageCacheEntity(
+    @PrimaryKey val key: String,
+    val json: String,
+    val updatedAt: Long,
 )
 
 @Entity(tableName = "sync_meta")

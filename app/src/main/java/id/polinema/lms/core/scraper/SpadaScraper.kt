@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.BuildConfig
 import android.util.Log
 import id.polinema.lms.core.domain.CourseFilter
@@ -46,7 +48,7 @@ class SpadaScraper(
     private val moodleHost: String
         get() = moodleBaseUrl.toHttpUrlOrNull()?.host ?: "lmsslc.polinema.ac.id"
 
-    suspend fun establishSpadaAndMoodleSession(profile: UserProfile): EstablishedCookies {
+    suspend fun establishSpadaAndMoodleSession(profile: UserProfile): EstablishedCookies = withContext(Dispatchers.Default) {
         // Mulai handshake dari konteks cookie SPADA/Moodle yang bersih, seperti referensi web yang
         // memakai CookieJar baru. Cookie domain-wide `.polinema.ac.id` hasil login SiAkad atau sesi
         // lama membuat halaman utama SPADA membalas stub pendek tanpa IDXPG (HTTP 200, len=57).
@@ -89,7 +91,7 @@ class SpadaScraper(
             moodleHost,
             names = setOf("MoodleSession"),
         )
-        return EstablishedCookies(
+        EstablishedCookies(
             spadaCookie = spadaCookie,
             moodleSession = moodleSession,
             moodleUserName = moodleUserName,
@@ -146,9 +148,9 @@ class SpadaScraper(
         return Jsoup.parse(html).title().replace(Regex("""\s+"""), " ").trim().takeIf { it.isNotBlank() }?.take(80)
     }
 
-    suspend fun fetchCourses(): List<CourseSummary> {
+    suspend fun fetchCourses(): List<CourseSummary> = withContext(Dispatchers.Default) {
         val res = client.get(spadaBaseUrl)
-        return parseCourses(res.body, spadaBaseUrl)
+        parseCourses(res.body, spadaBaseUrl)
     }
 
     suspend fun fetchTaskTreeRaw(): String {

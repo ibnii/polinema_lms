@@ -8,6 +8,11 @@ object DownloadPaths {
     const val DIR = "downloads"
     private const val MAX_NAME_LENGTH = 120
 
+    /** `pluginfile.php/<ctx>/mod_resource/content/<revisi>/...`: Moodle menaikkan revisi saat berkas diganti. */
+    private val REVISIONED_URL = Regex("/pluginfile\\.php/\\d+/mod_(resource|folder|page)/content/[1-9]\\d*/")
+
+    fun isImmutable(url: String): Boolean = REVISIONED_URL.containsMatchIn(url)
+
     /** Nama berkas tanpa pemisah path, tidak berupa `.`/`..`, dan tidak lebih dari 120 karakter. */
     fun safeFileName(raw: String, fallback: String): String {
         val cleaned = raw.replace(Regex("""[^\w.\- ]"""), "_").trim().trimStart('.')

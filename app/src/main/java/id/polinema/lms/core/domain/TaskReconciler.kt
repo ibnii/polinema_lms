@@ -11,6 +11,8 @@ import id.polinema.lms.core.model.TaskStatus
  * 2. Cache Moodle SUBMITTED, SPADA masih PENDING/DRAFT → tetap SUBMITTED (SPADA belum terupdate).
  * 3. Cache Moodle DRAFT, SPADA masih PENDING → tetap DRAFT, tapi `verified=false` agar dicek ulang
  *    (draft bisa berubah jadi final kapan saja).
+ *    Aturan 3 hanya berlaku bila hasil cek Moodle sudah lewat masa berlakunya
+ *    ([isVerificationFresh]); sebelum itu status tetap dianggap terverifikasi.
  * 4. Cache Moodle "kelas paralel" (`You belong to...`) → tetap disembunyikan selama negative cache
  *    masih segar, sehingga tidak berkedip muncul lalu hilang dan tidak memakan kuota verifikasi.
  */
@@ -18,13 +20,21 @@ object TaskReconciler {
 
     const val WRONG_CLASS_CACHE_TTL_MS: Long = 24L * 60 * 60 * 1000
 
+    /** Masa berlaku hasil cek Moodle untuk tugas yang belum dikumpulkan. */
+    const val VERIFICATION_TTL_MS: Long = 30L * 60 * 1000
+
+    /** Lebih singkat bila deadline kurang dari [NEAR_DEADLINE_MS] lagi, agar pengingat tidak salah. */
+    const val NEAR_DEADLINE_VERIFICATION_TTL_MS: Long = 10L * 60 * 1000
+    private const val NEAR_DEADLINE_MS: Long = 24L * 60 * 60 * 1000
+
     fun merge(
         prev: TaskEntity?,
         incoming: TaskEntity,
         wrongClassCacheFresh: Boolean = true,
+        verificationFresh: Boolean = false,
     ): TaskEntity {
         if (prev == null) return incoming
-        val base = incoming.copy(firstSeenAt = prev.firstSeenAt)
+        val base = incoming.copy(firstSeenAt = prev.firstSeenAt, verifiedAt = prev.verifiedAt)
 
         if (incoming.status == TaskStatus.SUBMITTED) {
             return base.copy(verified = true, isWrongClass = false)
@@ -43,15 +53,37 @@ object TaskReconciler {
             return base.copy(isWrongClass = true, verified = true)
         }
 
+        // SPADA melaporkan draft yang belum kita ketahui, atau deadline digeser: selalu cek ulang.
+        val stillVerified = verificationFresh && prev.verified && !prev.isWrongClass &&
+            prev.deadlineEpochMs == incoming.deadlineEpochMs
+
         if (prev.verified && prev.status == TaskStatus.DRAFT && incoming.status == TaskStatus.PENDING) {
             return base.copy(
                 status = TaskStatus.DRAFT,
                 submissionInfo = prev.submissionInfo ?: incoming.submissionInfo,
-                verified = false,
+                verified = stillVerified,
+            )
+        }
+
+        if (stillVerified && prev.status == incoming.status) {
+            return base.copy(
+                submissionInfo = prev.submissionInfo ?: incoming.submissionInfo,
+                verified = true,
+                isWrongClass = false,
             )
         }
 
         return base
+    }
+
+    fun isVerificationFresh(task: TaskEntity, nowMs: Long): Boolean {
+        val untilDeadline = task.deadlineEpochMs?.minus(nowMs)
+        val ttl = if (untilDeadline != null && untilDeadline in 0..NEAR_DEADLINE_MS) {
+            NEAR_DEADLINE_VERIFICATION_TTL_MS
+        } else {
+            VERIFICATION_TTL_MS
+        }
+        return task.verifiedAt > 0 && nowMs - task.verifiedAt in 0 until ttl
     }
 
     fun isWrongClassCacheFresh(cachedAtMs: Long?, nowMs: Long): Boolean =

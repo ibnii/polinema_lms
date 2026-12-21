@@ -9,20 +9,25 @@ import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.MeetingEntity
+import id.polinema.lms.core.database.PageCache
 import id.polinema.lms.core.model.CourseActivity
-import id.polinema.lms.core.model.CourseDetail
 import id.polinema.lms.core.model.CourseMeeting
 import id.polinema.lms.core.model.FolderModuleData
 import id.polinema.lms.core.model.PageModuleData
 import id.polinema.lms.core.viewer.FileViewerKind
 import id.polinema.lms.core.viewer.ViewerTarget
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -48,6 +53,7 @@ object CourseMeetingMapper {
 }
 
 data class CourseDetailUiState(
+    val courseId: String? = null,
     val courseTitle: String = "Mata Kuliah",
     val meetings: List<CourseMeeting> = emptyList(),
     val expandedIds: Set<String> = emptySet(),
@@ -58,7 +64,14 @@ data class CourseDetailUiState(
     val folderPreview: FolderModuleData? = null,
     val statusMessage: String? = null,
     val viewerTarget: ViewerTarget? = null,
-)
+) {
+    /** Pertemuan terakhir dibuka saat isi pertama kali tampil; setelah itu pilihan pengguna dipertahankan. */
+    fun withMeetings(title: String, items: List<CourseMeeting>): CourseDetailUiState = copy(
+        courseTitle = title,
+        meetings = items,
+        expandedIds = if (meetings.isEmpty()) setOfNotNull(items.lastOrNull()?.id) else expandedIds,
+    )
+}
 
 class CoursesViewModel(
     private val container: AppContainer,
@@ -79,7 +92,13 @@ class CoursesViewModel(
         if (_isRefreshing.value) return
         _isRefreshing.value = true
         viewModelScope.launch {
-            runCatching { container.taskSyncEngine.syncTasks(verifyLimit = 6) }
+            runCatching {
+                container.taskSyncEngine.syncTasks(
+                    verifyLimit = 6,
+                    forceVerify = true,
+                    onTasksReady = { _isRefreshing.value = false },
+                )
+            }
             _isRefreshing.value = false
         }
     }
@@ -90,57 +109,75 @@ class CoursesViewModel(
         }
     }
 
-    fun loadCourseDetail(courseId: String) {
-        _detailState.value = CourseDetailUiState(isLoading = true)
-        viewModelScope.launch {
-            val cachedCourse = container.database.courseDao().getAllOnce().firstOrNull { it.id == courseId }
-            val cachedEntities = container.database.meetingDao().observeMeetingsForCourse(courseId).first()
-            val cachedMeetings = CourseMeetingMapper.fromEntities(cachedEntities)
-            if (cachedMeetings.isNotEmpty()) {
-                _detailState.value = _detailState.value.copy(
-                    courseTitle = cachedCourse?.title ?: "Mata Kuliah",
-                    meetings = cachedMeetings,
-                    expandedIds = setOf(cachedMeetings.last().id),
-                )
-            }
+    private var detailJob: Job? = null
+    private var detailLoadedAtMs = 0L
 
-            runCatching {
-                val detail: CourseDetail = container.moodleCourseScraper.fetchCourseDetail(courseId)
-                val now = System.currentTimeMillis()
-                container.database.meetingDao().replaceCourseMeetings(
-                    courseId,
-                    detail.meetings.map { m ->
-                        MeetingEntity(
-                            id = "${courseId}_${m.id}",
-                            courseId = courseId,
-                            index = m.index,
-                            title = m.title,
-                            topic = m.topic,
-                            summaryHtml = m.summaryHtml,
-                            activitiesJson = json.encodeToString(m.activities),
-                            updatedAt = now,
-                        )
-                    },
-                )
-                val defaultExpanded = detail.meetings.lastOrNull()?.id?.let { setOf(it) } ?: emptySet()
-                _detailState.value = _detailState.value.copy(
-                    courseTitle = detail.title,
-                    meetings = detail.meetings,
-                    expandedIds = defaultExpanded,
-                    isLoading = false,
-                    errorMessage = null,
-                )
-            }.onFailure { err ->
-                _detailState.value = _detailState.value.copy(
-                    isLoading = false,
-                    errorMessage = if (cachedMeetings.isNotEmpty()) {
-                        "Menampilkan cache offline (${err.message ?: "gagal terhubung"})."
-                    } else {
-                        err.message ?: "Gagal memuat pertemuan mata kuliah."
-                    },
+    /**
+     * Buka matkul [courseId]. Kembali ke matkul yang sama (dari tugas atau penampil berkas) tidak
+     * memuat ulang selama datanya masih baru, dan pertemuan yang dibuka tetap terbuka.
+     */
+    fun loadCourseDetail(courseId: String) {
+        val current = _detailState.value
+        val sameCourse = current.courseId == courseId
+        if (sameCourse && detailJob?.isActive == true) return
+        val isFresh = System.currentTimeMillis() - detailLoadedAtMs <= PageCache.FRESH_MS
+        if (sameCourse && current.meetings.isNotEmpty() && current.errorMessage == null && isFresh) return
+
+        // Respons matkul sebelumnya tidak boleh menimpa matkul yang sekarang dibuka.
+        detailJob?.cancel()
+        _detailState.value = if (sameCourse) {
+            current.copy(isLoading = true, errorMessage = null)
+        } else {
+            CourseDetailUiState(courseId = courseId, isLoading = true)
+        }
+        detailJob = viewModelScope.launch {
+            if (_detailState.value.meetings.isEmpty()) showCachedDetail(courseId)
+            try {
+                val detail = container.moodleCourseScraper.fetchCourseDetail(courseId)
+                _detailState.update { it.withMeetings(detail.title, detail.meetings).copy(isLoading = false) }
+                detailLoadedAtMs = System.currentTimeMillis()
+                saveMeetings(courseId, detail.meetings)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _detailState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = if (it.meetings.isNotEmpty()) {
+                            "Menampilkan cache offline (${err.message ?: "gagal terhubung"})."
+                        } else {
+                            err.message ?: "Gagal memuat pertemuan mata kuliah."
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun showCachedDetail(courseId: String) {
+        val course = container.database.courseDao().getAllOnce().firstOrNull { it.id == courseId }
+        val entities = container.database.meetingDao().observeMeetingsForCourse(courseId).first()
+        val meetings = withContext(Dispatchers.Default) { CourseMeetingMapper.fromEntities(entities) }
+        _detailState.update { it.withMeetings(course?.title ?: it.courseTitle, meetings) }
+    }
+
+    private suspend fun saveMeetings(courseId: String, meetings: List<CourseMeeting>) {
+        val now = System.currentTimeMillis()
+        val entities = withContext(Dispatchers.Default) {
+            meetings.map { m ->
+                MeetingEntity(
+                    id = "${courseId}_${m.id}",
+                    courseId = courseId,
+                    index = m.index,
+                    title = m.title,
+                    topic = m.topic,
+                    summaryHtml = m.summaryHtml,
+                    activitiesJson = json.encodeToString(m.activities),
+                    updatedAt = now,
                 )
             }
         }
+        container.database.meetingDao().replaceCourseMeetings(courseId, entities)
     }
 
     fun toggleMeeting(meetingId: String) {

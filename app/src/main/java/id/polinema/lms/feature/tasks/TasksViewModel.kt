@@ -14,10 +14,13 @@ import id.polinema.lms.feature.dashboard.DashboardMetricsCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -105,6 +108,9 @@ class TasksViewModel(
         runCatching { TaskFilterTab.valueOf(initialFilter) }.getOrDefault(TaskFilterTab.ALL),
     )
     private val query = MutableStateFlow("")
+
+    /** Isi kolom cari tanpa menunggu hasil filter, supaya ketikan tidak tertinggal. */
+    val queryText: StateFlow<String> = query.asStateFlow()
     private val selectedWeek = MutableStateFlow<Int?>(null)
     private val hideWrongClass = MutableStateFlow(true)
     private val refreshing = MutableStateFlow(false)
@@ -150,7 +156,7 @@ class TasksViewModel(
             initialSeedAtMs = seedAtMs,
             hasLoaded = true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
 
     fun selectTab(tab: TaskFilterTab) {
         selectedTab.value = tab
@@ -188,7 +194,13 @@ class TasksViewModel(
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             previous?.cancelAndJoin()
             try {
-                val summary = container.taskSyncEngine.syncTasks(verifyLimit = 10)
+                val self = coroutineContext[Job]
+                val summary = container.taskSyncEngine.syncTasks(
+                    verifyLimit = 10,
+                    forceVerify = true,
+                    // Daftar sudah tampil: verifikasi Moodle lanjut di latar tanpa indikator loading.
+                    onTasksReady = { if (refreshJob === self) refreshing.value = false },
+                )
                 if (summary.newTasks.isNotEmpty()) {
                     container.notificationHelper.notifyNewTasks(summary.newTasks)
                 }

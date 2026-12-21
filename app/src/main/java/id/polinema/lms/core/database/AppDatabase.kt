@@ -1,6 +1,7 @@
 package id.polinema.lms.core.database
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -23,8 +24,10 @@ class LmsTypeConverters {
         MeetingEntity::class,
         NotificationLogEntity::class,
         SyncMetaEntity::class,
+        PageCacheEntity::class,
     ],
-    version = 1,
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
     exportSchema = true,
 )
 @TypeConverters(LmsTypeConverters::class)
@@ -34,6 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun meetingDao(): MeetingDao
     abstract fun notificationLogDao(): NotificationLogDao
     abstract fun syncMetaDao(): SyncMetaDao
+    abstract fun pageCacheDao(): PageCacheDao
 
     suspend fun clearAllTablesSafely() {
         courseDao().clearAll()
@@ -41,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
         meetingDao().clearAll()
         notificationLogDao().clearAll()
         syncMetaDao().clearAll()
+        pageCacheDao().clearAll()
     }
 
     companion object {

@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
+import id.polinema.lms.core.database.PageCache
 import id.polinema.lms.core.model.AssignmentDetail
 import id.polinema.lms.core.model.AssignmentEditConfig
 import id.polinema.lms.core.model.AssignmentFile
@@ -22,9 +23,11 @@ import id.polinema.lms.core.viewer.FileViewerKind
 import id.polinema.lms.core.viewer.ViewerTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -108,8 +111,13 @@ object SubmissionValidator {
     }
 }
 
+/** Kesiapan form pengumpulan; hanya [READY] yang boleh diisi dan dikirim. */
+enum class SubmissionFormState { LOADING, READY, UNAVAILABLE }
+
 data class AssignmentUiState(
+    val cmid: String? = null,
     val isLoading: Boolean = true,
+    val form: SubmissionFormState = SubmissionFormState.LOADING,
     val isSubmitting: Boolean = false,
     val detail: AssignmentDetail? = null,
     val onlineTextPlain: String = "",
@@ -129,6 +137,16 @@ data class AssignmentUiState(
     val viewerTarget: ViewerTarget? = null,
 ) {
     val onlineTextEdited: Boolean get() = onlineTextPlain.trim() != initialEditableText.trim()
+
+    /** Terapkan [detail] terbaru; teks yang sudah diketik dan berkas pilihan tidak ikut hilang. */
+    fun withLoaded(detail: AssignmentDetail, editableText: String, lossy: Boolean): AssignmentUiState = copy(
+        isLoading = false,
+        form = SubmissionFormState.READY,
+        detail = detail,
+        onlineTextPlain = if (onlineTextEdited) onlineTextPlain else editableText,
+        initialEditableText = editableText,
+        richTextLossWarning = lossy,
+    )
 }
 
 class AssignmentViewModel(
@@ -138,37 +156,55 @@ class AssignmentViewModel(
     private val _state = MutableStateFlow(AssignmentUiState())
     val state: StateFlow<AssignmentUiState> = _state.asStateFlow()
 
+    private val pageCache = container.newPageCache()
+    private var loadJob: Job? = null
+
+    private val loader = AssignmentLoader(
+        state = _state,
+        readCached = { cmid ->
+            pageCache.get<AssignmentDetail>(PageCache.assignment(cmid))
+                ?: container.database.taskDao().getByCmid(cmid)?.let(AssignmentLoader::previewOf)
+        },
+        fetchPage = { cmid -> container.moodleAssignScraper.fetchAssignmentPage(cmid) },
+        fetchForm = { page -> container.moodleAssignScraper.fetchSubmissionForm(page) },
+        onLoaded = ::persist,
+    )
+
+    /**
+     * Buka tugas [cmid]. Kembali ke tugas yang sama (mis. dari penampil berkas) tidak memuat ulang
+     * selama datanya masih baru, dan isian yang belum disimpan tetap ada.
+     */
     fun load(cmid: String) {
-        _state.value = AssignmentUiState(isLoading = true)
-        viewModelScope.launch {
-            runCatching { container.moodleAssignScraper.fetchAssignmentDetail(cmid) }
-                .onSuccess { detail ->
-                    val editable = MoodleRichText.htmlToEditable(detail.editConfig.existingOnlineTextHtml)
-                    _state.value = AssignmentUiState(
-                        isLoading = false,
-                        detail = detail,
-                        onlineTextPlain = editable,
-                        initialEditableText = editable,
-                        richTextLossWarning = MoodleRichText.hasLossyContent(detail.editConfig.existingOnlineTextHtml),
-                    )
-                    container.database.taskDao().updateVerification(
-                        cmid = cmid,
-                        status = detail.status,
-                        submissionInfo = detail.submittedFiles.joinToString(", ") { it.name }.ifBlank { null },
-                        isWrongClass = false,
-                        verified = true,
-                    )
-                    if (detail.status == TaskStatus.SUBMITTED) {
-                        container.deadlineScheduler.cancelForTask(cmid)
-                    }
-                }
-                .onFailure { err ->
-                    _state.value = AssignmentUiState(
-                        isLoading = false,
-                        feedbackBanner = err.message ?: "Gagal memuat detail tugas.",
-                        isError = true,
-                    )
-                }
+        val alreadyLoading = _state.value.cmid == cmid && loadJob?.isActive == true
+        if (alreadyLoading || !loader.needsLoad(cmid)) return
+        startLoad(cmid)
+    }
+
+    /** Tombol "Coba lagi" saat form pengumpulan gagal dimuat. */
+    fun retry() {
+        val cmid = _state.value.cmid ?: return
+        startLoad(cmid)
+    }
+
+    private fun startLoad(cmid: String) {
+        // Respons tugas sebelumnya tidak boleh menimpa tugas yang sekarang dibuka.
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loader.load(cmid) }
+    }
+
+    /** Simpan detail terbaru ke cache dan samakan status di daftar tugas. */
+    private suspend fun persist(detail: AssignmentDetail) {
+        pageCache.put(PageCache.assignment(detail.cmid), detail)
+        container.database.taskDao().updateVerification(
+            cmid = detail.cmid,
+            status = detail.status,
+            submissionInfo = detail.submittedFiles.joinToString(", ") { it.name }.ifBlank { null },
+            isWrongClass = false,
+            verified = true,
+            verifiedAt = System.currentTimeMillis(),
+        )
+        if (detail.status == TaskStatus.SUBMITTED) {
+            container.deadlineScheduler.cancelForTask(detail.cmid)
         }
     }
 
@@ -252,7 +288,7 @@ class AssignmentViewModel(
     fun saveDraft(confirmedGroupOverwrite: Boolean = false) {
         val current = _state.value
         val detail = current.detail ?: return
-        if (current.isSubmitting) return
+        if (current.isSubmitting || current.form != SubmissionFormState.READY) return
 
         val validationError = SubmissionValidator.validate(
             config = detail.editConfig,
@@ -276,7 +312,9 @@ class AssignmentViewModel(
             else -> MoodleRichText.editableToHtml(current.onlineTextPlain)
         }
 
+        loadJob?.cancel()
         _state.value = current.copy(
+            isLoading = false,
             isSubmitting = true,
             feedbackBanner = null,
             isError = false,
@@ -293,7 +331,7 @@ class AssignmentViewModel(
                     onProgress = { p ->
                         // Nama bisa berubah oleh planner (penggantian berkas lama) → cocokkan berdasarkan index.
                         val key = current.pendingFiles.getOrNull(p.fileIndex)?.name ?: p.fileName
-                        _state.value = _state.value.copy(uploadProgress = _state.value.uploadProgress + (key to p.fraction))
+                        _state.update { it.copy(uploadProgress = it.uploadProgress + (key to p.fraction)) }
                     },
                 )
             }.onSuccess { updated ->
@@ -315,16 +353,8 @@ class AssignmentViewModel(
                     },
                     isError = false,
                 )
-                container.database.taskDao().updateVerification(
-                    cmid = updated.cmid,
-                    status = updated.status,
-                    submissionInfo = updated.submittedFiles.joinToString(", ") { it.name }.ifBlank { null },
-                    isWrongClass = false,
-                    verified = true,
-                )
-                if (updated.status == TaskStatus.SUBMITTED) {
-                    container.deadlineScheduler.cancelForTask(updated.cmid)
-                }
+                loader.markFresh()
+                persist(updated)
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _state.value = _state.value.copy(
@@ -351,7 +381,9 @@ class AssignmentViewModel(
 
     fun submitFinal(acceptStatement: Boolean) {
         val detail = _state.value.detail ?: return
+        loadJob?.cancel()
         _state.value = _state.value.copy(
+            isLoading = false,
             isSubmitting = true,
             confirmFinalDialogVisible = false,
             statementDialogText = null,
@@ -380,16 +412,8 @@ class AssignmentViewModel(
                             },
                             isError = false,
                         )
-                        container.database.taskDao().updateVerification(
-                            cmid = res.detail.cmid,
-                            status = res.detail.status,
-                            submissionInfo = res.detail.submittedFiles.joinToString(", ") { it.name }.ifBlank { null },
-                            isWrongClass = false,
-                            verified = true,
-                        )
-                        if (res.detail.status == TaskStatus.SUBMITTED) {
-                            container.deadlineScheduler.cancelForTask(res.detail.cmid)
-                        }
+                        loader.markFresh()
+                        persist(res.detail)
                     }
                 }
             }.onFailure { err ->

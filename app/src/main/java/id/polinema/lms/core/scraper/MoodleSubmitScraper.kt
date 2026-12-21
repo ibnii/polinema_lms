@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.model.AssignmentDetail
 import id.polinema.lms.core.network.MultipartFilePart
 import id.polinema.lms.core.network.SessionCoordinator
@@ -81,7 +83,7 @@ class MoodleSubmitScraper(
         filesToUpload: List<UploadFileInput>,
         removeFileNames: List<String>,
         onProgress: (UploadProgress) -> Unit,
-    ): AssignmentDetail {
+    ): AssignmentDetail = withContext(Dispatchers.Default) {
         val editUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}&action=editsubmission"
         val editRes = coordinator.fetchMoodleResponse(editUrl)
         val form = MoodleAssignScraper.parseEditSubmissionForm(editRes.body, moodleBaseUrl)
@@ -210,7 +212,7 @@ class MoodleSubmitScraper(
         } else {
             null
         }
-        return MoodleAssignScraper.parseAssignmentDetail(
+        MoodleAssignScraper.parseAssignmentDetail(
             viewHtml = viewHtml,
             cmid = cmid,
             editHtml = refreshedEditHtml,
@@ -218,7 +220,7 @@ class MoodleSubmitScraper(
         )
     }
 
-    suspend fun submitFinal(cmid: String, acceptStatement: Boolean): SubmitFinalResult {
+    suspend fun submitFinal(cmid: String, acceptStatement: Boolean): SubmitFinalResult = withContext(Dispatchers.Default) {
         val confirmUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}&action=submit"
         val confirmRes = coordinator.fetchMoodleResponse(confirmUrl)
         val doc = Jsoup.parse(confirmRes.body)
@@ -230,7 +232,7 @@ class MoodleSubmitScraper(
             val labelText = form.selectFirst("label")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
                 ?.ifBlank { DEFAULT_STATEMENT }
                 ?: DEFAULT_STATEMENT
-            return SubmitFinalResult.StatementRequired(labelText)
+            return@withContext SubmitFinalResult.StatementRequired(labelText)
         }
 
         val bodyFields = LinkedHashMap<String, String>()
@@ -263,7 +265,7 @@ class MoodleSubmitScraper(
         } else {
             null
         }
-        return SubmitFinalResult.Success(
+        SubmitFinalResult.Success(
             MoodleAssignScraper.parseAssignmentDetail(
                 viewHtml = viewHtml,
                 cmid = cmid,

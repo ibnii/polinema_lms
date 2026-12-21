@@ -356,6 +356,11 @@ fun AssignmentDetailScreen(
                 }
             }
 
+            if (state.form != SubmissionFormState.READY) {
+                SubmissionFormPlaceholder(loading = state.form == SubmissionFormState.LOADING, onRetry = viewModel::retry)
+                return@Column
+            }
+
             val hasSubmissionInput = detail.editConfig.allowOnlineText || detail.editConfig.allowFileUpload
             if (detail.editConfig.canEdit && !hasSubmissionInput) {
                 Surface(shape = CardShape, color = colors.surfaceCard, modifier = Modifier.warmShadow()) {
@@ -563,6 +568,24 @@ fun AssignmentDetailScreen(
                 TextButton(onClick = viewModel::dismissConfirmDialogs) { Text("Batal") }
             },
         )
+    }
+}
+
+/** Pengganti form selama belum ada data terbaru dari Moodle (yang tampil di atas bisa dari cache). */
+@Composable
+private fun SubmissionFormPlaceholder(loading: Boolean, onRetry: () -> Unit) {
+    val colors = PolinemaTheme.colors
+    Surface(shape = CardShape, color = colors.surfaceCard, modifier = Modifier.fillMaxWidth().warmShadow()) {
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Text("Pengumpulan Tugas", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (loading) "Memuat form pengumpulan…" else "Form pengumpulan belum bisa dimuat. Periksa koneksi lalu coba lagi.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+            )
+            if (!loading) TextButton(onClick = onRetry) { Text("Coba lagi") }
+        }
     }
 }
 

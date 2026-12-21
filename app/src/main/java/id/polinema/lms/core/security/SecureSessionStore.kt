@@ -163,16 +163,23 @@ class SecureSessionStore internal constructor(
         editor.apply()
     }
 
+    /** Hasil dekripsi terakhir: Keystore lambat, sedangkan [load] dipanggil di hampir setiap permintaan. */
+    @Volatile
+    private var cachedCreds: SessionCredentials? = null
+
+    @Synchronized
     override fun save(creds: SessionCredentials) {
         write(KEY_CREDS, SessionCodec.encode(creds))
+        cachedCreds = creds
     }
 
-    override fun load(): SessionCredentials? {
-        val raw = read(KEY_CREDS) ?: return null
-        return SessionCodec.decode(raw)
+    override fun load(): SessionCredentials? = cachedCreds ?: synchronized(this) {
+        cachedCreds ?: read(KEY_CREDS)?.let(SessionCodec::decode)?.also { cachedCreds = it }
     }
 
+    @Synchronized
     override fun clear() {
+        cachedCreds = null
         write(KEY_CREDS, null)
         write(KEY_PRESENSI, null)
         write(KEY_PRESENSI_PAGE_URL, null)

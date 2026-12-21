@@ -7,11 +7,13 @@ import id.polinema.lms.core.scraper.SemesterPresensi
 import id.polinema.lms.core.scraper.SiakadAuthResult
 import id.polinema.lms.core.scraper.SiakadLoginRequiredException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PresensiUiState(
     val isLoading: Boolean = false,
@@ -39,13 +41,7 @@ class PresensiViewModel(
     private val coordinator get() = container.sessionCoordinator
 
     private val _state = MutableStateFlow(
-        container.sessionCoordinator.cachedPresensi().let { cached ->
-            PresensiUiState(
-                semesters = cached?.semesters,
-                fetchedAtMs = cached?.fetchedAtMs,
-                nim = container.sessionStore.load()?.user?.nim.orEmpty(),
-            )
-        },
+        PresensiUiState(nim = container.sessionStore.load()?.user?.nim.orEmpty()),
     )
     val state: StateFlow<PresensiUiState> = _state.asStateFlow()
     private var loadJob: Job? = null
@@ -65,8 +61,9 @@ class PresensiViewModel(
         loadJob?.cancel()
         _state.value = _state.value.copy(isLoading = true, errorMessage = null)
         loadJob = viewModelScope.launch {
+            if (_state.value.semesters == null) showCached()
             try {
-                val snapshot = coordinator.fetchPresensi()
+                val snapshot = withContext(Dispatchers.Default) { coordinator.fetchPresensi() }
                 _state.value = _state.value.copy(
                     isLoading = false,
                     semesters = snapshot.semesters,
@@ -94,6 +91,11 @@ class PresensiViewModel(
                 )
             }
         }
+    }
+
+    private suspend fun showCached() {
+        val cached = withContext(Dispatchers.Default) { coordinator.cachedPresensi() } ?: return
+        _state.value = _state.value.copy(semesters = cached.semesters, fetchedAtMs = cached.fetchedAtMs)
     }
 
     /** Hasil permintaan ke Credential Manager: password tersimpan, atau null bila tidak ada/ditolak. */

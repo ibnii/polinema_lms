@@ -57,6 +57,35 @@ class TaskReconcilerTest {
     }
 
     @Test
+    fun freshVerificationIsKeptUnlessSpadaReportsAChange() {
+        val pending = entity(TaskStatus.PENDING, verified = true).copy(verifiedAt = 5L)
+        val kept = TaskReconciler.merge(pending, entity(TaskStatus.PENDING), verificationFresh = true)
+        assertTrue(kept.verified)
+        assertEquals(5L, kept.verifiedAt)
+        assertFalse(TaskReconciler.merge(pending, entity(TaskStatus.PENDING), verificationFresh = false).verified)
+        assertFalse(TaskReconciler.merge(pending, entity(TaskStatus.DRAFT), verificationFresh = true).verified)
+        val moved = entity(TaskStatus.PENDING).copy(deadlineEpochMs = 99L)
+        assertFalse(TaskReconciler.merge(pending, moved, verificationFresh = true).verified)
+
+        val draft = TaskReconciler.merge(entity(TaskStatus.DRAFT, verified = true), entity(TaskStatus.PENDING), verificationFresh = true)
+        assertEquals(TaskStatus.DRAFT, draft.status)
+        assertTrue(draft.verified)
+    }
+
+    @Test
+    fun verificationExpiresSoonerNearDeadline() {
+        val minute = 60_000L
+        val now = 1_000 * minute
+        fun checked(minutesAgo: Long, deadline: Long?) =
+            entity(TaskStatus.PENDING, verified = true).copy(verifiedAt = now - minutesAgo * minute, deadlineEpochMs = deadline)
+        assertTrue(TaskReconciler.isVerificationFresh(checked(20, null), now))
+        assertFalse(TaskReconciler.isVerificationFresh(checked(30, null), now))
+        assertTrue(TaskReconciler.isVerificationFresh(checked(9, now + 60 * minute), now))
+        assertFalse(TaskReconciler.isVerificationFresh(checked(20, now + 60 * minute), now))
+        assertFalse(TaskReconciler.isVerificationFresh(entity(TaskStatus.PENDING, verified = true), 1_000L))
+    }
+
+    @Test
     fun cacheFreshnessHonoursTtl() {
         assertTrue(TaskReconciler.isWrongClassCacheFresh(1_000L, 2_000L))
         assertFalse(TaskReconciler.isWrongClassCacheFresh(0L, TaskReconciler.WRONG_CLASS_CACHE_TTL_MS))

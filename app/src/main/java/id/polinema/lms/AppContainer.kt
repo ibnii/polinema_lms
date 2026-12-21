@@ -2,6 +2,7 @@ package id.polinema.lms
 
 import android.content.Context
 import id.polinema.lms.core.database.AppDatabase
+import id.polinema.lms.core.database.PageCache
 import id.polinema.lms.core.domain.TaskSyncEngine
 import id.polinema.lms.core.network.IntermediateAwareTrustManager
 import id.polinema.lms.core.network.PersistentCookieJar
@@ -21,10 +22,15 @@ import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.security.SecureSessionStore
 import id.polinema.lms.core.security.SessionStore
 import id.polinema.lms.core.viewer.AuthenticatedImageLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class AppContainer(private val appContext: Context) {
     val database: AppDatabase by lazy { AppDatabase.build(appContext) }
     val sessionStore: SessionStore by lazy { SecureSessionStore(appContext) }
+    /** Cache isi layar milik akun yang sedang masuk; buat baru untuk tiap ViewModel. */
+    fun newPageCache(): PageCache = PageCache(database.pageCacheDao()) { sessionStore.load()?.user?.nim }
+
     val cookieJar: PersistentCookieJar by lazy { PersistentCookieJar() }
     val httpClient: PolinemaHttpClient by lazy {
         PolinemaHttpClient(cookieJar, trustManager = buildTrustManager())
@@ -79,15 +85,18 @@ class AppContainer(private val appContext: Context) {
             courseDao = database.courseDao(),
             notificationLogDao = database.notificationLogDao(),
             syncMetaDao = database.syncMetaDao(),
+            // Default: pemakaian pertama ikut menyiapkan klien jaringan (TLS), jangan di main thread.
             fetchTasks = {
-                val res = sessionCoordinator.fetchTaskTree()
-                res.tasks to res.detectedClass
+                withContext(Dispatchers.Default) {
+                    val res = sessionCoordinator.fetchTaskTree()
+                    res.tasks to res.detectedClass
+                }
             },
             fetchCourses = {
-                sessionCoordinator.fetchSpadaCourses()
+                withContext(Dispatchers.Default) { sessionCoordinator.fetchSpadaCourses() }
             },
             verifyTask = { cmid, userClass ->
-                moodleAssignStatusScraper.verifyTaskStatus(cmid, userClass)
+                sessionCoordinator.priority.background { moodleAssignStatusScraper.verifyTaskStatus(cmid, userClass) }
             },
         )
     }

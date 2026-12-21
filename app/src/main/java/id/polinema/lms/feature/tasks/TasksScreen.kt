@@ -96,6 +96,7 @@ fun TasksScreen(
     onOpenTask: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
+    val queryText by viewModel.queryText.collectAsState()
     val colors = PolinemaTheme.colors
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -158,7 +159,7 @@ fun TasksScreen(
             }
 
             SearchField(
-                value = state.query,
+                value = queryText,
                 onValueChange = viewModel::updateQuery,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )

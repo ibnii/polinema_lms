@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.model.ChatConversation
 import id.polinema.lms.core.model.ChatConversationType
 import id.polinema.lms.core.model.ChatMember
@@ -37,6 +39,7 @@ class MoodleChatScraper(
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
     private data class AjaxContext(val sesskey: String, val userId: Long)
+    @Volatile
     private var cachedCtx: AjaxContext? = null
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -112,7 +115,7 @@ class MoodleChatScraper(
         return ctx.userId to obj
     }
 
-    suspend fun fetchConversations(): ChatConversationsResult {
+    suspend fun fetchConversations(): ChatConversationsResult = withContext(Dispatchers.Default) {
         val (userId, data) = callAjax("core_message_get_conversations", { uid ->
             buildJsonObject {
                 put("userid", uid)
@@ -168,10 +171,10 @@ class MoodleChatScraper(
                 lastMessage = lastMessage,
             )
         }
-        return ChatConversationsResult(userId, list)
+        ChatConversationsResult(userId, list)
     }
 
-    suspend fun fetchMessages(convId: Long): ChatMessagesResult {
+    suspend fun fetchMessages(convId: Long): ChatMessagesResult = withContext(Dispatchers.Default) {
         val (userId, data) = callAjax("core_message_get_conversation_messages", { uid ->
             buildJsonObject {
                 put("currentuserid", uid)
@@ -192,10 +195,10 @@ class MoodleChatScraper(
                 timeCreated = m["timecreated"]?.jsonPrimitive?.longOrNull ?: 0L,
             )
         }.sortedWith(compareBy<ChatMessage>({ it.timeCreated }, { it.id }))
-        return ChatMessagesResult(userId, msgs)
+        ChatMessagesResult(userId, msgs)
     }
 
-    suspend fun sendMessage(convId: Long, text: String): ChatMessage {
+    suspend fun sendMessage(convId: Long, text: String): ChatMessage = withContext(Dispatchers.Default) {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Pesan tidak boleh kosong." }
         val (userId, data) = callAjax("core_message_send_messages_to_conversation", {
@@ -211,7 +214,7 @@ class MoodleChatScraper(
         })
         val sent = (data["items"] as? JsonArray)?.firstOrNull() as? JsonObject
         val raw = sent?.get("text")?.jsonPrimitive?.content ?: trimmed
-        return ChatMessage(
+        ChatMessage(
             id = sent?.get("id")?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
             userIdFrom = sent?.get("useridfrom")?.jsonPrimitive?.longOrNull ?: userId,
             textHtml = MoodleUrlSecurity.sanitizeHtml(raw),
@@ -220,7 +223,7 @@ class MoodleChatScraper(
         )
     }
 
-    suspend fun markAsRead(convId: Long) {
+    suspend fun markAsRead(convId: Long) = withContext(Dispatchers.Default) {
         callAjax("core_message_mark_all_conversation_messages_as_read", { uid ->
             buildJsonObject {
                 put("userid", uid)

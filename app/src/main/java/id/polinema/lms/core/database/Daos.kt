@@ -41,20 +41,43 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(tasks: List<TaskEntity>)
 
+    /**
+     * Gabungkan daftar SPADA dengan cache dalam satu transaksi, sehingga hasil verifikasi yang
+     * ditulis bersamaan tidak tertimpa. [isWrongClassFresh] menentukan apakah negative cache
+     * kelas paralel sebuah cmid masih berlaku; [isVerificationFresh] apakah hasil cek Moodle
+     * sebuah tugas di cache belum perlu diulang.
+     *
+     * @return cmid yang belum pernah ada di cache.
+     */
     @Transaction
-    suspend fun upsertPreservingFirstSeen(incoming: List<TaskEntity>) {
+    suspend fun mergeFromSpada(
+        incoming: List<TaskEntity>,
+        isWrongClassFresh: (String) -> Boolean,
+        isVerificationFresh: (TaskEntity) -> Boolean = { false },
+    ): Set<String> {
         val existingByCmid = getAllOnce().associateBy { it.cmid }
-        val merged = incoming.map { task -> TaskReconciler.merge(existingByCmid[task.cmid], task) }
-        insertAll(merged)
+        insertAll(
+            incoming.map { task ->
+                val prev = existingByCmid[task.cmid]
+                TaskReconciler.merge(
+                    prev = prev,
+                    incoming = task,
+                    wrongClassCacheFresh = isWrongClassFresh(task.cmid),
+                    verificationFresh = prev != null && isVerificationFresh(prev),
+                )
+            },
+        )
+        return incoming.mapNotNullTo(mutableSetOf()) { t -> t.cmid.takeIf { it !in existingByCmid } }
     }
 
-    @Query("UPDATE tasks SET status = :status, submissionInfo = :submissionInfo, isWrongClass = :isWrongClass, verified = :verified WHERE cmid = :cmid")
+    @Query("UPDATE tasks SET status = :status, submissionInfo = :submissionInfo, isWrongClass = :isWrongClass, verified = :verified, verifiedAt = :verifiedAt WHERE cmid = :cmid")
     suspend fun updateVerification(
         cmid: String,
         status: TaskStatus,
         submissionInfo: String?,
         isWrongClass: Boolean,
         verified: Boolean,
+        verifiedAt: Long,
     )
 
     @Query("DELETE FROM tasks")
@@ -113,5 +136,17 @@ interface SyncMetaDao {
     }
 
     @Query("DELETE FROM sync_meta")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PageCacheDao {
+    @Query("SELECT json FROM page_cache WHERE `key` = :key LIMIT 1")
+    suspend fun getJson(key: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entity: PageCacheEntity)
+
+    @Query("DELETE FROM page_cache")
     suspend fun clearAll()
 }

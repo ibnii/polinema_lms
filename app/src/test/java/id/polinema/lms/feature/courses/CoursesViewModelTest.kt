@@ -3,6 +3,7 @@ package id.polinema.lms.feature.courses
 import id.polinema.lms.core.database.MeetingEntity
 import id.polinema.lms.core.model.ActivityType
 import id.polinema.lms.core.model.CourseActivity
+import id.polinema.lms.core.model.CourseMeeting
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -38,5 +39,14 @@ class CoursesViewModelTest {
         assertEquals(1, decoded.size)
         assertEquals("Pertemuan 1", decoded.single().title)
         assertEquals("Jobsheet 1", decoded.single().activities.single().title)
+    }
+
+    @Test
+    fun refreshedMeetingsKeepSectionsTheUserOpened() {
+        fun meeting(id: String) = CourseMeeting(id = id, index = 0, title = id)
+        val first = CourseDetailUiState(courseId = "1").withMeetings("MK", listOf(meeting("a"), meeting("b")))
+        assertEquals(setOf("b"), first.expandedIds)
+        val reloaded = first.copy(expandedIds = setOf("a")).withMeetings("MK", listOf(meeting("a"), meeting("b"), meeting("c")))
+        assertEquals(setOf("a"), reloaded.expandedIds)
     }
 }

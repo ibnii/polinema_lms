@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.model.ActivityType
 import id.polinema.lms.core.model.AssignmentFile
@@ -17,22 +19,22 @@ class MoodleCourseScraper(
     private val coordinator: SessionCoordinator,
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
-    suspend fun fetchCourseDetail(courseId: String): CourseDetail {
+    suspend fun fetchCourseDetail(courseId: String): CourseDetail = withContext(Dispatchers.Default) {
         val url = "${moodleBaseUrl}course/view.php?id=${MoodleUrlSecurity.requireMoodleId(courseId)}"
         val html = coordinator.fetchMoodleHtml(url)
-        return parseCoursePage(html, courseId, moodleBaseUrl)
+        parseCoursePage(html, courseId, moodleBaseUrl)
     }
 
-    suspend fun fetchFolderModule(cmid: String): FolderModuleData {
+    suspend fun fetchFolderModule(cmid: String): FolderModuleData = withContext(Dispatchers.Default) {
         val url = "${moodleBaseUrl}mod/folder/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val html = coordinator.fetchMoodleHtml(url)
-        return parseFolderPage(html, cmid, moodleBaseUrl)
+        parseFolderPage(html, cmid, moodleBaseUrl)
     }
 
-    suspend fun fetchPageModule(cmid: String): PageModuleData {
+    suspend fun fetchPageModule(cmid: String): PageModuleData = withContext(Dispatchers.Default) {
         val url = "${moodleBaseUrl}mod/page/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val html = coordinator.fetchMoodleHtml(url)
-        return parsePageModule(html, cmid)
+        parsePageModule(html, cmid)
     }
 
     companion object {

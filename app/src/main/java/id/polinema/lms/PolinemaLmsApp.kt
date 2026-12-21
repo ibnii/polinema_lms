@@ -8,6 +8,10 @@ import id.polinema.lms.core.notification.NewTaskWorker
 import id.polinema.lms.core.notification.SyncServicesProvider
 import id.polinema.lms.core.security.SessionStore
 import id.polinema.lms.core.update.UpdateCheckWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class PolinemaLmsApp : Application(), SyncServicesProvider {
 
@@ -16,9 +20,14 @@ class PolinemaLmsApp : Application(), SyncServicesProvider {
     override fun onCreate() {
         super.onCreate()
         container.notificationHelper.ensureChannels()
-        UpdateCheckWorker.schedulePeriodic(this)
-        if (container.sessionStore.load() != null) {
-            NewTaskWorker.schedulePeriodic(this)
+        // Tidak dibutuhkan untuk gambar pertama: kerjakan di latar agar aplikasi cepat terbuka.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            val isLoggedIn = container.sessionStore.load() != null
+            UpdateCheckWorker.schedulePeriodic(this@PolinemaLmsApp)
+            if (isLoggedIn) {
+                NewTaskWorker.schedulePeriodic(this@PolinemaLmsApp)
+                container.sessionCoordinator // siapkan klien jaringan (TLS) lebih awal
+            }
         }
     }
 

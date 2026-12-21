@@ -7,6 +7,8 @@ import id.polinema.lms.core.model.AssignmentDetail
 import id.polinema.lms.core.model.AssignmentEditConfig
 import id.polinema.lms.core.model.AssignmentFile
 import id.polinema.lms.core.network.SessionCoordinator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -35,20 +37,41 @@ data class ParsedEditForm(
     val rawOnlineTextHtml: String = "",
 )
 
+/** Halaman tugas yang sudah dibaca; form pengumpulannya diambil terpisah bila [hasForm]. */
+class AssignmentPage(
+    val detail: AssignmentDetail,
+    val hasForm: Boolean,
+    internal val viewHtml: String = "",
+)
+
 class MoodleAssignScraper(
     private val coordinator: SessionCoordinator,
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
     suspend fun fetchAssignmentDetail(cmid: String): AssignmentDetail {
-        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
-        val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val editHtml = if (hasEditSubmissionEntry(viewHtml)) {
-            runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
-        } else {
-            null
-        }
-        return parseAssignmentDetail(viewHtml, cmid, editHtml, moodleBaseUrl)
+        val page = fetchAssignmentPage(cmid)
+        return if (page.hasForm) fetchSubmissionForm(page) else page.detail
     }
+
+    /** Instruksi, deadline, dan status saja (satu request), supaya bisa tampil sebelum form siap. */
+    suspend fun fetchAssignmentPage(cmid: String): AssignmentPage = withContext(Dispatchers.Default) {
+        val viewHtml = coordinator.fetchMoodleHtml(viewUrl(cmid))
+        AssignmentPage(
+            detail = parseAssignmentDetail(viewHtml, cmid, editHtml = null, moodleBaseUrl = moodleBaseUrl),
+            hasForm = hasEditSubmissionEntry(viewHtml),
+            viewHtml = viewHtml,
+        )
+    }
+
+    /** Lengkapi [page] dengan form pengumpulannya. */
+    suspend fun fetchSubmissionForm(page: AssignmentPage): AssignmentDetail = withContext(Dispatchers.Default) {
+        val cmid = page.detail.cmid
+        val editHtml = coordinator.fetchMoodleHtml("${viewUrl(cmid)}&action=editsubmission")
+        parseAssignmentDetail(page.viewHtml, cmid, editHtml, moodleBaseUrl)
+    }
+
+    private fun viewUrl(cmid: String) =
+        "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }

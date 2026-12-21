@@ -20,7 +20,7 @@ android {
         targetSdk = 36
         // CI mengisi versi dari tag rilis (mis. v1.2.0) dan nomor run; build lokal memakai default.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+        versionName = System.getenv("VERSION_NAME") ?: "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

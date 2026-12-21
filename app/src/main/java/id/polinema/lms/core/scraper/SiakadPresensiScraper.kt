@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.network.HttpResponseData
 import id.polinema.lms.core.network.PolinemaHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -91,7 +93,7 @@ class SiakadPresensiScraper(
         savePageUrl(null)
     }
 
-    suspend fun fetchAll(): List<SemesterPresensi> {
+    suspend fun fetchAll(): List<SemesterPresensi> = withContext(Dispatchers.Default) {
         val pageUrl = cachedPageUrl
             ?: loadPageUrl()?.takeIf { it.isSameSiakadOrigin() }?.also { cachedPageUrl = it }
             ?: resolvePresensiUrl().also {
@@ -113,7 +115,7 @@ class SiakadPresensiScraper(
                 async { permits.withPermit { fetchSemester(page, pageRes, option) } }
             }.awaitAll()
         }
-        return sortNewestFirst(results)
+        sortNewestFirst(results)
     }
 
     private suspend fun fetchSemester(

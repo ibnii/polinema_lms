@@ -1,0 +1,4 @@
+# Baseline Profile aplikasi: kode sendiri dikompilasi lebih awal (AOT) supaya buka pertama dan scroll
+# tidak menunggu JIT. Compose dan pustaka lain membawa profilnya sendiri.
+HSPLid/polinema/lms/**->**(**)**
+Lid/polinema/lms/**;

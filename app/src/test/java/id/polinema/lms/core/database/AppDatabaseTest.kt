@@ -54,11 +54,11 @@ class AppDatabaseTest {
             firstSeenAt = 5_000L,
             lastSyncedAt = 5_000L,
         )
-        db.taskDao().upsertPreservingFirstSeen(listOf(initial))
+        db.taskDao().mergeFromSpada(listOf(initial), isWrongClassFresh = { true })
 
         val reSynced = initial.copy(firstSeenAt = 9_999L, lastSyncedAt = 10_000L)
-        db.taskDao().upsertPreservingFirstSeen(listOf(reSynced))
-        db.taskDao().updateVerification("101", TaskStatus.DRAFT, "draft.pdf", isWrongClass = false, verified = true)
+        db.taskDao().mergeFromSpada(listOf(reSynced), isWrongClassFresh = { true })
+        db.taskDao().updateVerification("101", TaskStatus.DRAFT, "draft.pdf", isWrongClass = false, verified = true, verifiedAt = 7_000L)
 
         val stored = db.taskDao().getAllOnce().single()
         assertEquals(5_000L, stored.firstSeenAt)

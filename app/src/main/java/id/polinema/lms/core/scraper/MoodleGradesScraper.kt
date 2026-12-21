@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.model.CourseGradeReport
 import id.polinema.lms.core.model.GradeItem
@@ -12,14 +14,14 @@ class MoodleGradesScraper(
     private val coordinator: SessionCoordinator,
     private val moodleBaseUrl: String = SpadaScraper.MOODLE_BASE_URL,
 ) {
-    suspend fun fetchOverviewGrades(activeCourseIds: Set<String>): List<OverviewGradeRow> {
+    suspend fun fetchOverviewGrades(activeCourseIds: Set<String>): List<OverviewGradeRow> = withContext(Dispatchers.Default) {
         val html = coordinator.fetchMoodleHtml("${moodleBaseUrl}grade/report/overview/index.php")
-        return parseOverviewGradeReport(html, activeCourseIds)
+        parseOverviewGradeReport(html, activeCourseIds)
     }
 
-    suspend fun fetchCourseGrades(courseId: String): CourseGradeReport {
+    suspend fun fetchCourseGrades(courseId: String): CourseGradeReport = withContext(Dispatchers.Default) {
         val html = coordinator.fetchMoodleHtml("${moodleBaseUrl}grade/report/user/index.php?id=$courseId")
-        return parseUserGradeReport(html, courseId, moodleBaseUrl)
+        parseUserGradeReport(html, courseId, moodleBaseUrl)
     }
 
     companion object {

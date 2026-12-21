@@ -150,14 +150,15 @@ fun PolinemaNavHost(
         snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
     }
 
-    val dashboardVm = remember(sessionGeneration) { DashboardViewModel(container) }
-    val tasksVm = remember(sessionGeneration) { TasksViewModel(container) }
-    val coursesVm = remember(sessionGeneration) { CoursesViewModel(container) }
-    val assignmentVm = remember(sessionGeneration) { AssignmentViewModel(container) }
-    val gradesVm = remember(sessionGeneration) { GradesViewModel(container) }
-    val presensiVm = remember(sessionGeneration) { PresensiViewModel(container) }
-    val chatVm = remember(sessionGeneration) { ChatViewModel(container) }
-    val settingsVm = remember(sessionGeneration) { SettingsViewModel(container, appContext, onThemeChanged) }
+    // Dibuat saat layarnya pertama dibuka, bukan semuanya saat aplikasi mulai.
+    val dashboardVm by remember(sessionGeneration) { lazy { DashboardViewModel(container) } }
+    val tasksVm by remember(sessionGeneration) { lazy { TasksViewModel(container) } }
+    val coursesVm by remember(sessionGeneration) { lazy { CoursesViewModel(container) } }
+    val assignmentVm by remember(sessionGeneration) { lazy { AssignmentViewModel(container) } }
+    val gradesVm by remember(sessionGeneration) { lazy { GradesViewModel(container) } }
+    val presensiVm by remember(sessionGeneration) { lazy { PresensiViewModel(container) } }
+    val chatVm by remember(sessionGeneration) { lazy { ChatViewModel(container) } }
+    val settingsVm by remember(sessionGeneration) { lazy { SettingsViewModel(container, appContext, onThemeChanged) } }
 
     LaunchedEffect(deepLinkAssignCmid, isLoggedIn) {
         if (isLoggedIn && !deepLinkAssignCmid.isNullOrBlank()) {
@@ -248,7 +249,7 @@ fun PolinemaNavHost(
                 popExitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(PolinemaMotion.SHORT)) },
             ) {
                 screen("login") {
-                    val loginVm = remember(sessionGeneration) { LoginViewModel(container) }
+                    val loginVm by remember(sessionGeneration) { lazy { LoginViewModel(container) } }
                     LoginScreen(
                         viewModel = loginVm,
                         onLoginSuccess = {

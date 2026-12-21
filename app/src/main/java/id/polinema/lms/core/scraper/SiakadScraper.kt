@@ -1,5 +1,7 @@
 package id.polinema.lms.core.scraper
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.network.PolinemaHttpClient
 import kotlinx.coroutines.CancellationException
@@ -19,10 +21,10 @@ class SiakadScraper(
     private val client: PolinemaHttpClient,
     private val baseUrl: String = SIAKAD_BASE_URL,
 ) {
-    suspend fun authenticate(nim: String, password: String): SiakadAuthResult {
+    suspend fun authenticate(nim: String, password: String): SiakadAuthResult = withContext(Dispatchers.Default) {
         val cleanNim = nim.trim()
         if (cleanNim.isBlank() || password.isEmpty()) {
-            return SiakadAuthResult.InvalidCredentials("NIM dan password SiAkad wajib diisi.")
+            return@withContext SiakadAuthResult.InvalidCredentials("NIM dan password SiAkad wajib diisi.")
         }
 
         val headers = mapOf(
@@ -32,7 +34,7 @@ class SiakadScraper(
             "Accept" to "application/json, text/javascript, */*; q=0.01",
         )
 
-        return try {
+        try {
             client.get("$baseUrl/")
             val loginRes = client.postForm(
                 url = "$baseUrl/login",
@@ -40,7 +42,7 @@ class SiakadScraper(
                 headers = headers,
             )
             if (!loginRes.isSuccessful) {
-                return SiakadAuthResult.NetworkError("Server SiAkad Polinema sedang bermasalah (HTTP ${loginRes.code}).")
+                return@withContext SiakadAuthResult.NetworkError("Server SiAkad Polinema sedang bermasalah (HTTP ${loginRes.code}).")
             }
 
             val parsedOut = runCatching {
@@ -54,12 +56,12 @@ class SiakadScraper(
                 } else {
                     DEFAULT_INVALID_MSG
                 }
-                return SiakadAuthResult.InvalidCredentials(cleanedMsg)
+                return@withContext SiakadAuthResult.InvalidCredentials(cleanedMsg)
             }
 
             val berandaRes = client.get("$baseUrl/beranda")
             if (!berandaRes.isSuccessful) {
-                return SiakadAuthResult.NetworkError("Gagal memuat profil SiAkad (/beranda).")
+                return@withContext SiakadAuthResult.NetworkError("Gagal memuat profil SiAkad (/beranda).")
             }
             SiakadAuthResult.Success(parseBeranda(berandaRes.body, cleanNim))
         } catch (e: CancellationException) {
