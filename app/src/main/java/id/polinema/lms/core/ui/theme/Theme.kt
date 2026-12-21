@@ -93,12 +93,14 @@ fun PolinemaLmsTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit,
 ) {
-    val isDark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
+    val systemDark = isSystemInDarkTheme()
+    val semantic = when (themeMode) {
+        ThemeMode.SYSTEM -> if (systemDark) DarkPolinemaColors else LightPolinemaColors
+        ThemeMode.DARK -> DarkPolinemaColors
+        ThemeMode.LIGHT -> LightPolinemaColors
+        ThemeMode.GITHUB_DARK -> GithubDarkPolinemaColors
     }
-    val semantic = if (isDark) DarkPolinemaColors else LightPolinemaColors
+    val isDark = semantic.isDark
     val colorScheme = if (isDark) toDarkScheme(semantic) else toLightScheme(semantic)
     val context = LocalContext.current
     val reducedMotion = remember(context) {

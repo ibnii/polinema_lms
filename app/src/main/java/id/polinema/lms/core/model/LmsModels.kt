@@ -16,6 +16,8 @@ enum class ThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
+    /** Gelap netral-dingin mengikuti palet GitHub Dark (Primer). */
+    GITHUB_DARK,
 }
 
 @Serializable

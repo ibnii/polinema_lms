@@ -74,6 +74,33 @@ val DarkPolinemaColors = PolinemaSemanticColors(
     isDark = true,
 )
 
+/**
+ * Varian malam bergaya GitHub Dark (palet Primer "dark default"): kanvas biru-hitam dingin
+ * menggantikan cokelat hangat. Struktur Aplikasi Hangat tetap: kartu tanpa garis tepi, tanpa
+ * bayangan, biru hanya untuk elemen yang bisa ditekan, warna status hanya di tempat bermakna.
+ * Latar lembut status = warna Primer "subtle" (alpha 10–15%) yang sudah dipadatkan di atas kartu.
+ */
+val GithubDarkPolinemaColors = PolinemaSemanticColors(
+    ground = Color(0xFF0D1117), // canvas.default
+    surfaceCard = Color(0xFF161B22), // canvas.overlay
+    surfaceSubtle = Color(0xFF21262D), // neutral.muted di atas kartu
+    hairline = Color(0xFF30363D), // border.default
+    textPrimary = Color(0xFFE6EDF3), // fg.default
+    textSecondary = Color(0xFF9198A1), // fg.muted
+    primaryBlue = Color(0xFF4493F8), // accent.fg
+    onPrimaryBlue = Color(0xFF0D1117),
+    primarySoftBg = Color(0xFF172A45), // accent.subtle
+    primarySoftFg = Color(0xFF79C0FF), // blue-300
+    dangerFg = Color(0xFFF85149), // danger.fg
+    dangerBg = Color(0xFF2D1A1F), // danger.subtle
+    draftAmberFg = Color(0xFFD29922), // attention.fg
+    draftAmberBg = Color(0xFF2B2418), // attention.subtle
+    submittedGreenFg = Color(0xFF3FB950), // success.fg
+    submittedGreenBg = Color(0xFF172C22), // success.subtle
+    shadow = Color(0xFF010409),
+    isDark = true,
+)
+
 val LocalPolinemaColors = staticCompositionLocalOf { LightPolinemaColors }
 
 /** Warna identitas mata kuliah: [accent] untuk titik/teks kode, [soft] untuk latar lembut. Token "slate" (warisan) dipetakan ke koral agar tidak ada MK berwarna abu. */

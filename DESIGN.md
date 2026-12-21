@@ -283,6 +283,10 @@ Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emera
 - **Cokelat Tinta** (`text-primary`) dan **Cokelat Abu** (`text-secondary`): teks utama dan metadata (kode MK, jam, sinkron).
 - **Bayangan Hangat** (`shadow-warm`): warna bayangan kartu; di malam hari bayangan tidak dirender.
 
+### Varian GitHub Dark
+
+Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaColors`). Memakai palet Primer "dark default" GitHub: `ground` `#0D1117` (canvas.default), kartu `#161B22`, subtle `#21262D`, hairline `#30363D`, teks `#E6EDF3` / `#9198A1`, aksi biru `#4493F8` (teks di atasnya `#0D1117`), soft biru `#172A45`/`#79C0FF`, status merah `#F85149`, amber `#D29922`, hijau `#3FB950` dengan latar *subtle* yang dipadatkan di atas kartu. Ini satu-satunya pengecualian dari aturan "tidak pernah abu netral": dinginnya disengaja karena pengguna memilihnya. Aturan lain tetap berlaku: kartu tanpa garis tepi, tanpa bayangan (Night Is Flat), biru hanya untuk elemen yang bisa ditekan, warna MK memakai palet MK gelap.
+
 ### Named Rules
 **The Blue-Means-Press Rule.** Biru aksi hanya untuk yang bisa ditekan. Teks informatif, judul, dan dekorasi tidak pernah biru.
 

@@ -44,6 +44,13 @@ class KeystoreSessionStoreTest {
     private fun prefs() = context.getSharedPreferences("t", Context.MODE_PRIVATE)
 
     @Test
+    fun githubDarkThemeRoundTrips() {
+        val store = SecureSessionStore(prefs(), FakeCipher())
+        store.setThemeMode(ThemeMode.GITHUB_DARK)
+        assertEquals(ThemeMode.GITHUB_DARK, SecureSessionStore(prefs(), FakeCipher()).getThemeMode())
+    }
+
+    @Test
     fun storesOnlyCiphertextAndRoundTrips() {
         val store = SecureSessionStore(prefs(), FakeCipher())
         store.save(creds)

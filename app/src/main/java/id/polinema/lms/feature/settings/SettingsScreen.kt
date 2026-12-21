@@ -293,11 +293,12 @@ fun SettingsScreen(
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Text("Tampilan Aplikasi", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             ThemeMode.SYSTEM to "Sistem",
                             ThemeMode.LIGHT to "Terang",
                             ThemeMode.DARK to "Gelap",
+                            ThemeMode.GITHUB_DARK to "GitHub Dark",
                         ).forEach { (mode, label) ->
                             FilterChip(
                                 selected = state.themeMode == mode,

@@ -98,6 +98,19 @@ object AcademicCalendar {
         }
     }
 
+    /**
+     * Angka di kolom "Minggu ke" kalender resmi untuk baris yang memuat [date]. Berbeda dari
+     * [Position.week], angka ini tidak berhenti di 16: setelah UAS hitungan berlanjut sampai semester
+     * berikutnya dimulai. `null` untuk minggu libur tanpa nomor.
+     */
+    fun weekNumberAt(date: LocalDate): Int? {
+        val semester = positionAt(date).semester
+        val thisWeek = weekStart(date)
+        if (thisWeek in semester.breakWeeks) return null
+        val elapsed = ChronoUnit.WEEKS.between(weekStart(semester.firstDay), thisWeek).toInt()
+        return elapsed - semester.breakWeeks.count { it < thisWeek } + 1
+    }
+
     /** Kalender Polinema memakai baris Minggu–Sabtu. */
-    private fun weekStart(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value % 7).toLong())
+    fun weekStart(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value % 7).toLong())
 }

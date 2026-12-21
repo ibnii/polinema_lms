@@ -54,4 +54,29 @@ class AcademicCalendarTest {
         assertEquals(LocalDate.of(2028, 2, 14), AcademicCalendar.semester(2027, Term.GENAP).firstDay) // Senin ke-2 Feb
         assertAt(at(2028, 1, 10), "Ganjil 2027/2028", 16, Phase.HOLIDAY)
     }
+
+    private fun col(y: Int, m: Int, d: Int) = AcademicCalendar.weekNumberAt(LocalDate.of(y, m, d))
+
+    @Test
+    fun weekColumnMatchesOfficialCalendarRows() {
+        assertEquals(1, col(2026, 8, 23)) // baris 23–29 Agu
+        assertEquals(17, col(2026, 12, 13))
+        assertEquals(18, col(2026, 12, 21)) // hitungan berlanjut setelah UAS
+        assertEquals(24, col(2027, 1, 31))
+        assertEquals(24, col(2027, 2, 6)) // baris 1–6 Feb masih Ganjil
+        assertEquals(1, col(2027, 2, 7))
+        assertEquals(4, col(2027, 3, 6))
+        assertEquals(null, col(2027, 3, 10)) // libur Lebaran tanpa nomor
+        assertEquals(null, col(2027, 3, 14))
+        assertEquals(5, col(2027, 3, 21))
+        assertEquals(26, col(2027, 8, 21))
+    }
+
+    @Test
+    fun holidaysFromOfficialList() {
+        assertEquals("Hari Raya Idul Fitri 1448 H", NationalHolidays.nameOf(LocalDate.of(2027, 3, 10)))
+        assertEquals(null, NationalHolidays.nameOf(LocalDate.of(2027, 3, 9)))
+        assertEquals(1, NationalHolidays.inMonth(2026, 12).size)
+        assertEquals(4, NationalHolidays.inMonth(2027, 3).size)
+    }
 }

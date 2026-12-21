@@ -65,10 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.TaskEntity
+import id.polinema.lms.core.ui.components.AcademicCalendarCard
 import id.polinema.lms.core.ui.components.AllClearCard
 import id.polinema.lms.core.ui.components.CourseMonogram
 import id.polinema.lms.core.ui.components.Dp4
-import id.polinema.lms.core.ui.components.NextUpCard
 import id.polinema.lms.core.ui.components.SectionHeader
 import id.polinema.lms.core.ui.components.SemesterRibbon
 import id.polinema.lms.core.ui.components.SkeletonCard
@@ -162,14 +162,7 @@ fun DashboardScreen(
                     }
                 }
 
-                item(key = "nextup") {
-                    val next = state.nextUp
-                    when {
-                        next != null -> NextUpCard(task = next, onOpen = { onOpenTask(next.cmid) })
-                        !state.hasLoaded || (state.isRefreshing && state.upcoming.isEmpty()) -> SkeletonCard(lines = 4)
-                        else -> AllClearCard(submittedThisWeek = state.completedTasks.size)
-                    }
-                }
+                item(key = "calendar") { AcademicCalendarCard() }
 
                 item(key = "quick") {
                     LazyRow(
@@ -192,11 +185,12 @@ fun DashboardScreen(
                     WarmCard(contentPadding = Dp4.Compact) { SemesterRibbon(currentWeek = state.currentWeek, semesterLabel = state.semesterLabel) }
                 }
 
-                if (state.upcoming.isNotEmpty()) {
+                val upcoming = listOfNotNull(state.nextUp) + state.upcoming
+                if (upcoming.isNotEmpty()) {
                     item(key = "upcomingHeader") {
                         SectionHeader("Berikutnya", actionLabel = "Semua tugas", onAction = { onOpenTasksWithFilter("ALL") })
                     }
-                    itemsIndexed(state.upcoming, key = { _, t -> "up_${t.cmid}" }) { index, task ->
+                    itemsIndexed(upcoming, key = { _, t -> "up_${t.cmid}" }) { index, task ->
                         TaskCard(
                             task = task,
                             onOpen = { onOpenTask(task.cmid) },
@@ -205,6 +199,13 @@ fun DashboardScreen(
                             onOpenInMoodle = { openInMoodle(task) },
                             modifier = Modifier.animateItem().staggeredEntrance(index, task.cmid),
                         )
+                    }
+                }
+
+                if (upcoming.isEmpty()) {
+                    item(key = "upcomingEmpty") {
+                        if (!state.hasLoaded || state.isRefreshing) SkeletonCard(lines = 4)
+                        else AllClearCard(submittedThisWeek = state.completedTasks.size)
                     }
                 }
 
