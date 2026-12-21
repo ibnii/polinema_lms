@@ -1,6 +1,13 @@
 package id.polinema.lms.feature.presensi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import id.polinema.lms.core.ui.components.Dp4
+import id.polinema.lms.core.ui.components.StatusBadgeRaw
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,12 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.input.clearText
 import id.polinema.lms.core.security.SiakadCredentials
-import id.polinema.lms.core.scraper.PresensiDuration
-import id.polinema.lms.core.scraper.PresensiRecord
-import id.polinema.lms.core.scraper.SemesterPresensi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.style.TextAlign
-import id.polinema.lms.core.scraper.PresensiReport
 import id.polinema.lms.core.ui.components.WarmCard
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
@@ -110,12 +111,21 @@ fun PresensiScreen(
             IconButton(onClick = onBack, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali")
             }
-            Text(
-                "Presensi",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text("Presensi", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                val fetchedAt = state.fetchedAtMs
+                if (fetchedAt != null && !state.showPasswordPrompt) {
+                    Text(
+                        when {
+                            state.isLoading -> "Memperbarui dari SiAkad…"
+                            state.sessionExpired -> "Data tersimpan ${formatFetchedAt(fetchedAt)}"
+                            else -> "Diperbarui ${formatFetchedAt(fetchedAt)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
+                        color = colors.textSecondary,
+                    )
+                }
+            }
             if (!state.showPasswordPrompt) {
                 IconButton(
                     onClick = { viewModel.load() },
@@ -154,44 +164,18 @@ fun PresensiScreen(
                     item { ErrorBanner(msg) }
                 }
                 if (state.sessionExpired && state.semesters != null) {
-                    item(key = "expired") { ExpiredBanner(state.fetchedAtMs, onRenew = viewModel::renew) }
-                } else if (state.fetchedAtMs != null) {
-                    item(key = "updated") {
-                        Text(
-                            if (state.isLoading) "Memperbarui dari SiAkad…" else "Diperbarui ${formatFetchedAt(state.fetchedAtMs!!)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
+                    item(key = "expired") { ExpiredBanner(onRenew = viewModel::renew) }
                 }
                 val semesters = state.semesters
                 if (semesters != null) {
-                    val reports = semesters.map { it.report }
-                    item(key = "summary") {
-                        SummaryCard(
-                            caption = "Semua semester · ${reports.sumOf { it.records.size }} catatan",
-                            totalAis = PresensiDuration.sum(reports.map { it.totalAis }),
-                            alpha = PresensiDuration.sum(reports.map { it.totalAlpha }),
-                            ijin = PresensiDuration.sum(reports.map { it.totalIjin }),
-                            sakit = PresensiDuration.sum(reports.map { it.totalSakit }),
-                        )
-                    }
-                    item(key = "per-semester") { SemesterTableCard(semesters) }
-                    val details = semesters.flatMapIndexed { index, entry ->
-                        entry.report.records.map { semesterName(index, semesters.size) to it }
-                    }
-                    if (details.isNotEmpty()) {
-                        item(key = "detail-title") {
-                            Text(
-                                "Rincian",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-                            )
-                        }
-                        items(details.size, key = { "r-$it" }) { i ->
-                            RecordCard(details[i].first, details[i].second)
+                    item(key = "hours") {
+                        val table = remember(semesters) { PresensiTable.from(semesters) }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HoursTableCard(table)
+                            when {
+                                table.semesters.any { it.details.isNotEmpty() } -> DetailTableCard(table.semesters)
+                                table.totals.total == 0 && table.semesters.any { it.totals != null } -> NoAbsenceNote()
+                            }
                         }
                     }
                 } else if (!state.isLoading && state.errorMessage == null) {
@@ -208,123 +192,202 @@ fun PresensiScreen(
     }
 }
 
-@Composable
-private fun SummaryCard(caption: String, totalAis: String, alpha: String, ijin: String, sakit: String) {
-    val colors = PolinemaTheme.colors
-    WarmCard {
-        Text("Total AIS", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-        Text(
-            totalAis,
-            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = TABULAR),
-            color = if (isZero(totalAis)) colors.submittedGreenFg else colors.dangerFg,
-        )
-        Text(caption, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR), color = colors.textSecondary)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            StatPill("Alpha", alpha, colors.dangerFg, colors.dangerBg, Modifier.weight(1f))
-            StatPill("Ijin", ijin, colors.primarySoftFg, colors.primarySoftBg, Modifier.weight(1f))
-            StatPill("Sakit", sakit, colors.draftAmberFg, colors.draftAmberBg, Modifier.weight(1f))
-        }
-    }
-}
+private val TableEdge = 22.dp
 
-/** Daftar presensi selalu urut terbaru dulu, jadi entri terakhir (tahun ajaran tertua) = Semester 1. */
-private fun semesterName(index: Int, total: Int): String = "Semester ${total - index}"
+// Lebar kolom tabel jam, dibagi dengan bobot supaya tetap sejajar di semua lebar layar.
+private const val COL_SEMESTER = 2.3f
+private const val COL_KIND = 1f
+private const val COL_IZIN = 0.75f
+private const val COL_TOTAL = 1.1f
 
+/** Tabel "Jam tidak hadir": satu baris per semester, total di baris "Semua". */
 @Composable
-private fun SemesterTableCard(semesters: List<SemesterPresensi>) {
+private fun HoursTableCard(table: PresensiTable) {
     val colors = PolinemaTheme.colors
-    WarmCard {
-        Text("Per semester", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-        Spacer(Modifier.height(10.dp))
-        val header = MaterialTheme.typography.labelMedium
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Semester", style = header, color = colors.textSecondary, modifier = Modifier.weight(2.2f))
-            listOf("A", "I", "S", "AIS").forEach { h ->
-                Text(h, style = header, color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-            }
+    WarmCard(contentPadding = Dp4(0.dp, 18.dp)) {
+        TableTitle("Jam tidak hadir")
+        Row(Modifier.fillMaxWidth().padding(horizontal = TableEdge, vertical = 6.dp).clearAndSetSemantics {}) {
+            HeaderCell("Semester", Modifier.weight(COL_SEMESTER), TextAlign.Start)
+            HeaderCell(AbsenceKind.ALPHA.label, Modifier.weight(COL_KIND))
+            HeaderCell(AbsenceKind.SAKIT.label, Modifier.weight(COL_KIND))
+            HeaderCell(AbsenceKind.IZIN.label, Modifier.weight(COL_IZIN))
+            HeaderCell("Total", Modifier.weight(COL_TOTAL))
         }
-        semesters.forEachIndexed { index, entry ->
-            val r = entry.report
-            HorizontalDivider(color = colors.hairline)
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(2.2f)) {
-                    Text(semesterName(index, semesters.size), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR), color = colors.textPrimary)
-                    Text(semesterNote(r), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                }
-                TableValue(r.totalAlpha, colors.dangerFg, Modifier.weight(1f))
-                TableValue(r.totalIjin, colors.primarySoftFg, Modifier.weight(1f))
-                TableValue(r.totalSakit, colors.draftAmberFg, Modifier.weight(1f))
-                TableValue(r.totalAis, colors.dangerFg, Modifier.weight(1f), bold = true)
-            }
+        table.semesters.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = TableEdge), color = colors.hairline)
+            HoursRow(row.name, row.academicYear, row.totals)
         }
+        HorizontalDivider(Modifier.padding(horizontal = TableEdge), thickness = 2.dp, color = colors.textPrimary)
+        HoursRow("Semua", null, table.totals, bold = true)
     }
 }
 
 @Composable
-private fun TableValue(value: String?, accent: Color, modifier: Modifier, bold: Boolean = false) {
+private fun HoursRow(name: String, academicYear: String?, totals: PresensiTotals?, bold: Boolean = false) {
     val colors = PolinemaTheme.colors
-    val zero = isZero(value)
-    val base = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium
+    val spoken = "$name. " + if (totals == null) {
+        "Data tidak tersedia"
+    } else {
+        "Total ${spokenHours(totals.total)}. Alpha ${spokenHours(totals.alpha)}, sakit ${spokenHours(totals.sakit)}, izin ${spokenHours(totals.izin)}"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(start = TableEdge, end = TableEdge, top = if (bold) 13.dp else 10.dp, bottom = if (bold) 0.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(COL_SEMESTER)) {
+            Text(name, style = if (bold) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            if (!academicYear.isNullOrBlank()) {
+                Text(academicYear, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR), color = colors.textSecondary)
+            }
+        }
+        if (totals == null) {
+            Text(
+                "Data tidak tersedia",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(COL_KIND * 2 + COL_IZIN + COL_TOTAL),
+            )
+        } else {
+            HoursCell(totals.alpha, AbsenceKind.ALPHA, bold, Modifier.weight(COL_KIND))
+            HoursCell(totals.sakit, AbsenceKind.SAKIT, bold, Modifier.weight(COL_KIND))
+            HoursCell(totals.izin, AbsenceKind.IZIN, bold, Modifier.weight(COL_IZIN))
+            HoursCell(totals.total, null, bold = true, Modifier.weight(COL_TOTAL))
+        }
+    }
+}
+
+/** [kind] null = kolom total: selalu angka dan berwarna teks utama. */
+@Composable
+private fun HoursCell(minutes: Int, kind: AbsenceKind?, bold: Boolean, modifier: Modifier) {
+    val colors = PolinemaTheme.colors
     Text(
-        value?.takeIf { it.isNotBlank() } ?: "0",
-        style = base.copy(fontFeatureSettings = TABULAR),
-        color = if (zero) colors.textSecondary else accent,
+        if (kind != null && minutes == 0) "–" else formatHours(minutes),
+        style = (if (bold) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall).copy(fontFeatureSettings = TABULAR),
+        color = when {
+            kind == null -> colors.textPrimary
+            minutes == 0 -> colors.textSecondary
+            else -> kindColors(kind).first
+        },
         textAlign = TextAlign.End,
+        maxLines = 1,
         modifier = modifier,
     )
 }
 
+/** Tabel "Rincian": satu baris per ketidakhadiran, dikelompokkan per semester. */
 @Composable
-private fun StatPill(label: String, value: String?, fg: Color, bg: Color, modifier: Modifier) {
+private fun DetailTableCard(semesters: List<PresensiSemesterRow>) {
     val colors = PolinemaTheme.colors
-    val zero = isZero(value)
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (zero) colors.ground else bg)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+    WarmCard(contentPadding = Dp4(0.dp, 18.dp)) {
+        TableTitle("Rincian")
+        Row(Modifier.fillMaxWidth().padding(horizontal = TableEdge, vertical = 6.dp).clearAndSetSemantics {}) {
+            HeaderCell("Mata kuliah", Modifier.weight(1f), TextAlign.Start)
+            HeaderCell("Jenis", Modifier)
+            HeaderCell("Jam", Modifier.widthIn(min = HoursColumn))
+        }
+        semesters.filter { it.details.isNotEmpty() }.forEachIndexed { group, semester ->
+            if (group > 0) HorizontalDivider(Modifier.padding(horizontal = TableEdge), thickness = 2.dp, color = colors.textPrimary)
+            Text(
+                semester.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(start = TableEdge, end = TableEdge, top = 12.dp, bottom = 2.dp).semantics { heading() },
+            )
+            semester.details.forEachIndexed { index, row ->
+                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = TableEdge), color = colors.hairline)
+                DetailRow(row)
+            }
+        }
+    }
+}
+
+private val HoursColumn = 48.dp
+
+@Composable
+private fun DetailRow(row: PresensiDetailRow) {
+    val colors = PolinemaTheme.colors
+    val spoken = listOfNotNull(row.courseName, row.note.ifBlank { null }, row.kind?.let { "${it.label} ${spokenHours(row.minutes)}" }).joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = TableEdge, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+        Column(Modifier.weight(1f)) {
+            Text(row.courseName, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            if (row.note.isNotBlank()) {
+                Text(row.note, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR), color = colors.textSecondary)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        row.kind?.let { kind ->
+            val (fg, bg) = kindColors(kind)
+            StatusBadgeRaw(text = kind.label, bg = bg, fg = fg)
+        }
         Text(
-            value ?: "0",
-            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TABULAR),
-            color = if (zero) colors.textSecondary else fg,
+            if (row.kind == null) "–" else formatHours(row.minutes),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR),
+            color = colors.textPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.widthIn(min = HoursColumn),
         )
     }
 }
 
 @Composable
-private fun RecordCard(semesterLabel: String, record: PresensiRecord) {
+private fun TableTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = PolinemaTheme.colors.textPrimary,
+        modifier = Modifier.padding(start = TableEdge, end = TableEdge, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign = TextAlign.End) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = PolinemaTheme.colors.textSecondary,
+        textAlign = align,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
+/** Warna teks dan latar per jenis. Izin netral: biru hanya untuk elemen yang bisa ditekan. */
+@Composable
+private fun kindColors(kind: AbsenceKind): Pair<Color, Color> {
     val colors = PolinemaTheme.colors
-    val kind = when {
-        !isZero(record.alpha) -> Triple("Alpha ${record.alpha}", colors.dangerFg, colors.dangerBg)
-        !isZero(record.sakit) -> Triple("Sakit ${record.sakit}", colors.draftAmberFg, colors.draftAmberBg)
-        !isZero(record.ijin) -> Triple("Ijin ${record.ijin}", colors.primarySoftFg, colors.primarySoftBg)
-        else -> Triple("—", colors.textSecondary, colors.ground)
+    return when (kind) {
+        AbsenceKind.ALPHA -> colors.dangerFg to colors.dangerBg
+        AbsenceKind.SAKIT -> colors.draftAmberFg to colors.draftAmberBg
+        AbsenceKind.IZIN -> colors.textSecondary to colors.surfaceSubtle
     }
+}
+
+@Composable
+private fun NoAbsenceNote() {
+    val colors = PolinemaTheme.colors
     WarmCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(kind.second))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(record.courseName, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                Text(
-                    listOf(semesterLabel, record.meeting, record.date).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
-                    color = colors.textSecondary,
-                )
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.submittedGreenBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.submittedGreenFg)
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                kind.first,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
-                color = kind.second,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(kind.third)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Tidak ada catatan", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Text("Tidak ada alpha, sakit, atau izin.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            }
         }
     }
 }
@@ -463,19 +526,13 @@ private fun PasswordPrompt(
     }
 }
 
-private fun semesterNote(report: PresensiReport): String = when {
-    !report.hasTable -> "Data tidak tersedia"
-    report.records.isEmpty() -> "Tanpa catatan"
-    else -> "${report.records.size} catatan"
-}
-
 @Composable
-private fun ExpiredBanner(fetchedAtMs: Long?, onRenew: () -> Unit) {
+private fun ExpiredBanner(onRenew: () -> Unit) {
     val colors = PolinemaTheme.colors
     Surface(shape = RoundedCornerShape(16.dp), color = colors.draftAmberBg) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Data tersimpan" + (fetchedAtMs?.let { " · ${formatFetchedAt(it)}" } ?: "") + ". Sesi SiAkad berakhir.",
+                "Sesi SiAkad berakhir. Masuk lagi untuk memperbarui.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.draftAmberFg,
                 modifier = Modifier.weight(1f),
@@ -487,7 +544,3 @@ private fun ExpiredBanner(fetchedAtMs: Long?, onRenew: () -> Unit) {
 
 private fun formatFetchedAt(ms: Long): String =
     java.text.SimpleDateFormat("d MMM yyyy, HH.mm", java.util.Locale("id", "ID")).format(java.util.Date(ms))
-
-/** "0", "0:0", "00:00", kosong → nol. */
-private fun isZero(value: String?): Boolean =
-    value.isNullOrBlank() || value.split(':', '.', ',').all { part -> part.trim().all { it == '0' } }

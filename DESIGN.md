@@ -332,6 +332,12 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 
 ## Components
 
+### Tabel Presensi
+- Dua `WarmCard`: "Jam tidak hadir" (satu baris per semester, baris "Semua" di bawah) dan "Rincian" (satu baris per ketidakhadiran, dikelompokkan per semester). Keduanya urut dari Semester 1.
+- **Pemisah:** garis `hairline` antar baris, garis 2dp `text-primary` di atas baris "Semua" dan antar semester di Rincian. Semua garis dan isi berjarak 22dp dari tepi kartu, tidak ada yang menyentuh pinggir. Baris tidak diberi latar sendiri, karena `surface-subtle` di dalam kartu terbaca seperti latar layar.
+- **Warna:** Alpha merah, Sakit amber, Izin netral (`text-secondary` di atas `surface-subtle`), nol ditulis "–". Judul kolom ditulis lengkap, bukan singkatan A, I, S, AIS.
+- **Jam:** "4" atau "2:30", tabular dan rata kanan. Pembaca layar membaca tiap baris sebagai satu kalimat.
+
 ### Buttons
 - **Shape:** pil penuh (999dp), tinggi minimal 52dp (aksi berpasangan di detail tugas 48dp).
 - **Primary:** `primary-blue` terisi, teks `on-primary-blue` label-large. Contoh: "Kumpulkan sekarang" / "Kirim final" / "Lihat pengumpulan" di kartu Paling dekat, "Buka detail tugas" di sheet.

@@ -41,7 +41,7 @@ polinema_lms/
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
         ├── more/                    # MoreMenuScreen & AboutScreen (versi, privasi, kode sumber, lisensi Nunito)
-        ├── presensi/                # PresensiScreen (total semua semester, tabel per semester, rincian; cache + login ulang via Credential Manager)
+        ├── presensi/                # PresensiScreen (tabel jam tidak hadir per semester dan tabel rincian, urut dari Semester 1; cache + login ulang via Credential Manager), PresensiTable (isi kedua tabel dan format jam)
         ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema Sistem/Terang/Gelap/GitHub Dark, pembaruan, Logout)
         └── update/                  # UpdateScreen (cek, unduh, pasang APK rilis terbaru)
 ```
