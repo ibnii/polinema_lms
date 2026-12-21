@@ -42,8 +42,7 @@ class MoodleAssignScraper(
     suspend fun fetchAssignmentDetail(cmid: String): AssignmentDetail {
         val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val canOpenEdit = viewHtml.contains("action=editsubmission")
-        val editHtml = if (canOpenEdit) {
+        val editHtml = if (hasEditSubmissionEntry(viewHtml)) {
             runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
         } else {
             null
@@ -53,6 +52,16 @@ class MoodleAssignScraper(
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Moodle bisa menampilkan tombol "Tambahkan/Edit pengumpulan" sebagai link
+         * (`...&action=editsubmission`) atau sebagai form GET dengan
+         * `<input type="hidden" name="action" value="editsubmission">`. Bentuk kedua tidak
+         * memuat teks `action=editsubmission`, jadi keduanya harus dikenali.
+         */
+        fun hasEditSubmissionEntry(viewHtml: String): Boolean =
+            viewHtml.contains("action=editsubmission") ||
+                Jsoup.parse(viewHtml).select("input[name=action][value=editsubmission]").isNotEmpty()
 
         private fun parseJsonObjectAt(source: String, startIdx: Int): JsonObject? {
             val braceStart = source.indexOf('{', startIdx)
@@ -299,8 +308,7 @@ class MoodleAssignScraper(
                 )
             }
 
-            val canEditFromView = doc.select("input[name=action][value=editsubmission]").isNotEmpty() ||
-                viewHtml.contains("action=editsubmission")
+            val canEditFromView = hasEditSubmissionEntry(viewHtml)
             val needsFinalConfirm = doc.select("input[name=action][value=submit]").isNotEmpty() ||
                 viewHtml.contains("action=submit&")
             val statementMatch = Regex(

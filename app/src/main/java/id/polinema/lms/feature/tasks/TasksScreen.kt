@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -101,10 +102,26 @@ fun TasksScreen(
     val openInMoodle: (TaskEntity) -> Unit = { task ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.moodleUrlFor(task)))) }
     }
+    val listState = rememberLazyListState()
+    // LazyColumn menjaga posisi lewat key item teratas; kalau item itu disembunyikan dan turun ke
+    // bawah, daftar ikut melompat ke sana. Simpan posisi layar sebelum berubah, lalu pulihkan.
+    // Dipanggil saat komposisi (bukan di efek) agar berlaku di pass measure yang sama dengan
+    // urutan baru, jadi tidak ada satu frame yang sempat melompat.
+    val pendingAnchor = remember { arrayOfNulls<Pair<Int, Int>>(1) }
+    val lastHidden = remember { arrayOf(state.hiddenCmids) }
+    if (lastHidden[0] != state.hiddenCmids) {
+        lastHidden[0] = state.hiddenCmids
+        pendingAnchor[0]?.let { (index, offset) -> listState.requestScrollToItem(index, offset) }
+        pendingAnchor[0] = null
+    }
     var undoJob by remember { mutableStateOf<Job?>(null) }
+    val setHiddenKeepingPosition: (String, Boolean) -> Unit = { cmid, hide ->
+        pendingAnchor[0] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        viewModel.setHidden(cmid, hide)
+    }
     val toggleHidden: (TaskEntity) -> Unit = { task ->
         val hide = task.cmid !in state.hiddenCmids
-        viewModel.setHidden(task.cmid, hide)
+        setHiddenKeepingPosition(task.cmid, hide)
         // Hanya satu snackbar sekaligus: membatalkan job lama langsung menutup snackbar sebelumnya,
         // jadi tidak ada antrean yang muncul bergantian setelah tombol silang ditekan.
         undoJob?.cancel()
@@ -115,7 +132,7 @@ fun TasksScreen(
                 withDismissAction = true,
                 duration = SnackbarDuration.Short,
             )
-            if (res == SnackbarResult.ActionPerformed) viewModel.setHidden(task.cmid, false)
+            if (res == SnackbarResult.ActionPerformed) setHiddenKeepingPosition(task.cmid, false)
         }
     }
 
@@ -165,6 +182,7 @@ fun TasksScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),

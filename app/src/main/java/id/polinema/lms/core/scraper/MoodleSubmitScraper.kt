@@ -205,7 +205,7 @@ class MoodleSubmitScraper(
 
         val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
         val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val refreshedEditHtml = if (viewHtml.contains("action=editsubmission")) {
+        val refreshedEditHtml = if (MoodleAssignScraper.hasEditSubmissionEntry(viewHtml)) {
             runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
         } else {
             null
@@ -258,7 +258,7 @@ class MoodleSubmitScraper(
 
         val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
         val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val refreshedEditHtml = if (viewHtml.contains("action=editsubmission")) {
+        val refreshedEditHtml = if (MoodleAssignScraper.hasEditSubmissionEntry(viewHtml)) {
             runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
         } else {
             null
