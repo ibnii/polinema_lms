@@ -59,6 +59,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
@@ -364,8 +368,11 @@ private fun PasswordPrompt(
         onSaveOffered()
     }
     var saveAnswered by remember { mutableStateOf(false) }
+    // Autofill hanya untuk mengisi; penyimpanan lewat Credential Manager, jadi jangan ada pop up simpan kedua.
+    val autofillManager = LocalAutofillManager.current
     // Password sudah ada di password manager: lewati dialog, langsung lanjut.
     LaunchedEffect(authSucceeded) {
+        if (authSucceeded) autofillManager?.cancel()
         if (authSucceeded && !shouldOfferSave && !saveAnswered) {
             saveAnswered = true
             finish()
@@ -399,7 +406,7 @@ private fun PasswordPrompt(
                 label = { Text("NIM") },
                 readOnly = true,
                 lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
             )
             Spacer(Modifier.height(12.dp))
             OutlinedSecureTextField(
@@ -417,7 +424,7 @@ private fun PasswordPrompt(
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 onKeyboardAction = { onSubmit(passwordState.text.toString()) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
             )
             if (error != null) {
                 Spacer(Modifier.height(12.dp))
