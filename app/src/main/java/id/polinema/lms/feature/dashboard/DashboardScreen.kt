@@ -79,7 +79,7 @@ import id.polinema.lms.core.ui.components.SkeletonCard
 import id.polinema.lms.core.ui.components.TaskPreviewSheet
 import id.polinema.lms.core.ui.components.TaskRow
 import id.polinema.lms.core.ui.components.WarmCard
-import id.polinema.lms.core.ui.components.academicWeekLabel
+import id.polinema.lms.core.ui.components.academicDateLabel
 import id.polinema.lms.core.ui.components.containHorizontalScroll
 import id.polinema.lms.core.ui.components.dayName
 import id.polinema.lms.core.ui.components.monthName
@@ -121,6 +121,9 @@ fun DashboardScreen(
     val selected = if (selectedKey.isEmpty()) today else LocalDate.parse(selectedKey)
     val month = if (monthKey.isEmpty()) YearMonth.from(today) else YearMonth.parse(monthKey)
     val collapsed = state.calendarCollapsed
+    val limit = AcademicCalendar.browseLimit(today)
+    val nextStart = if (collapsed) AcademicCalendar.weekStart(selected).plusWeeks(1) else month.plusMonths(1).atDay(1)
+    val canStepNext = limit == null || nextStart <= limit
     val select: (LocalDate) -> Unit = { date ->
         haptics.tick()
         selectedKey = if (date == today) "" else date.toString()
@@ -183,10 +186,11 @@ fun DashboardScreen(
                     CalendarHeader(
                         month = month,
                         showYear = month.year != today.year,
-                        subtitle = "${academicWeekLabel(selected)} · ${AcademicCalendar.positionAt(selected).semester.label}",
+                        subtitle = academicDateLabel(selected) + if (canStepNext) "" else "\n${AcademicCalendar.UNAVAILABLE_LABEL}",
                         name = state.studentName,
                         refreshing = state.isRefreshing,
                         collapsed = collapsed,
+                        canStepNext = canStepNext,
                         onStep = step,
                         onRefresh = viewModel::refreshNow,
                         onProfile = onOpenProfile,
@@ -216,6 +220,7 @@ fun DashboardScreen(
                         selected = selected,
                         today = today,
                         collapsed = collapsed,
+                        limit = limit,
                         marksOf = { date -> state.tasksByDate[date].orEmpty().map { dayMarkOf(it, now) } },
                         onSelect = select,
                         modifier = Modifier.padding(start = 8.dp, end = 12.dp, bottom = 12.dp),
@@ -390,6 +395,7 @@ private fun CalendarHeader(
     name: String,
     refreshing: Boolean,
     collapsed: Boolean,
+    canStepNext: Boolean,
     onStep: (Long) -> Unit,
     onRefresh: () -> Unit,
     onProfile: () -> Unit,
@@ -433,8 +439,12 @@ private fun CalendarHeader(
             IconButton(onClick = { onStep(-1) }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.ChevronLeft, contentDescription = "$unit sebelumnya", tint = colors.primaryBlue)
             }
-            IconButton(onClick = { onStep(1) }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.ChevronRight, contentDescription = "$unit berikutnya", tint = colors.primaryBlue)
+            IconButton(onClick = { onStep(1) }, enabled = canStepNext, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = "$unit berikutnya",
+                    tint = if (canStepNext) colors.primaryBlue else colors.textSecondary.copy(alpha = 0.38f),
+                )
             }
         }
     }

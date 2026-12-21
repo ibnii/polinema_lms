@@ -50,4 +50,10 @@ class TaskWeekTest {
         // Setelah minggu 16 (masa UAS/libur) tidak dipetakan ke minggu kuliah.
         assertNull(TaskWeek.of("Umum", epoch(2026, 12, 22)))
     }
+
+    @Test
+    fun deadlineAfterOfficialCalendarHasNoWeek() {
+        assertNull(TaskWeek.of("Umum", epoch(2027, 9, 6)))
+        assertEquals(3, TaskWeek.of("Pertemuan ke 3", epoch(2027, 9, 6)))
+    }
 }

@@ -27,7 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import java.time.LocalDate
 
 data class DashboardMetrics(
-    val currentWeek: Int,
+    /** `null` bila kalender akademik tahun ajaran ini belum tersedia. */
+    val currentWeek: Int?,
     /** Mis. "Ganjil 2026/2027 · libur semester". */
     val semesterLabel: String = "",
     val dueTodayOrOverdueCount: Int,
@@ -59,7 +60,8 @@ fun dayMarkOf(task: TaskEntity, nowMs: Long): DayMark = when {
 object DashboardMetricsCalculator {
     private const val NEW_WINDOW_MS = 24L * 60L * 60L * 1000L
 
-    fun semesterLabel(position: AcademicCalendar.Position): String {
+    fun semesterLabel(position: AcademicCalendar.Position?): String {
+        if (position == null) return AcademicCalendar.UNAVAILABLE_LABEL
         val status = when (position.phase) {
             AcademicCalendar.Phase.LECTURE -> null
             AcademicCalendar.Phase.BREAK -> "libur"
@@ -86,7 +88,7 @@ object DashboardMetricsCalculator {
         val dueTodayOrOverdue = active.count { DateUtils.isDueTodayOrOverdue(it.deadlineEpochMs, nowMs) }
         val recentNew = active.count { isNewlyDetected(it, initialSeedAtMs, nowMs) }
         val position = AcademicCalendar.positionAt(DateUtils.currentTimeWib(nowMs).toLocalDate())
-        val week = position.week
+        val week = position?.week
         val semesterLabel = semesterLabel(position)
 
         val future = active

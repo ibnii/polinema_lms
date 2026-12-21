@@ -1,16 +1,16 @@
 package id.polinema.lms.core.domain
 
 import id.polinema.lms.core.domain.AcademicCalendar.Phase
-import id.polinema.lms.core.domain.AcademicCalendar.Term
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
 class AcademicCalendarTest {
 
-    private fun at(y: Int, m: Int, d: Int) = AcademicCalendar.positionAt(LocalDate.of(y, m, d))
+    private fun at(y: Int, m: Int, d: Int) = AcademicCalendar.positionAt(LocalDate.of(y, m, d))!!
 
     private fun assertAt(date: AcademicCalendar.Position, label: String, week: Int, phase: Phase) {
         assertEquals(label, date.semester.label)
@@ -46,13 +46,27 @@ class AcademicCalendarTest {
     }
 
     @Test
-    fun otherYearsUseEstimatedStartDates() {
-        val ganjil = AcademicCalendar.semester(2027, Term.GANJIL)
-        assertEquals(LocalDate.of(2027, 8, 23), ganjil.firstDay) // Senin ke-4 Agustus
-        assertTrue(ganjil.isEstimate)
-        assertAt(at(2027, 8, 23), "Ganjil 2027/2028", 1, Phase.LECTURE)
-        assertEquals(LocalDate.of(2028, 2, 14), AcademicCalendar.semester(2027, Term.GENAP).firstDay) // Senin ke-2 Feb
-        assertAt(at(2028, 1, 10), "Ganjil 2027/2028", 16, Phase.HOLIDAY)
+    fun yearsAfterOfficialCalendarAreUnavailable() {
+        assertEquals(LocalDate.of(2027, 8, 21), AcademicCalendar.LAST_OFFICIAL_DAY) // Sab, akhir libur semester Genap
+        assertAt(at(2027, 8, 21), "Genap 2026/2027", 16, Phase.HOLIDAY)
+        assertNull(AcademicCalendar.positionAt(LocalDate.of(2027, 8, 22)))
+        assertNull(AcademicCalendar.positionAt(LocalDate.of(2028, 2, 14)))
+        assertNull(col(2027, 8, 22))
+        assertEquals("Kalender akademik 2027/2028 belum tersedia", AcademicCalendar.UNAVAILABLE_LABEL)
+    }
+
+    @Test
+    fun browsingStopsAtOfficialEndUntilThatDayHasPassed() {
+        assertEquals(LocalDate.of(2027, 8, 21), AcademicCalendar.browseLimit(LocalDate.of(2026, 12, 22)))
+        assertEquals(LocalDate.of(2027, 8, 21), AcademicCalendar.browseLimit(LocalDate.of(2027, 8, 21)))
+        assertNull(AcademicCalendar.browseLimit(LocalDate.of(2027, 8, 22)))
+    }
+
+    @Test
+    fun earlierYearsStillUseEstimatedStartDates() {
+        val position = at(2025, 9, 1)
+        assertAt(position, "Ganjil 2025/2026", 2, Phase.LECTURE)
+        assertTrue(position.semester.isEstimate)
     }
 
     private fun col(y: Int, m: Int, d: Int) = AcademicCalendar.weekNumberAt(LocalDate.of(y, m, d))

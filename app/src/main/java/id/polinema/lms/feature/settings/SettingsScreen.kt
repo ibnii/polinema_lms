@@ -319,7 +319,7 @@ fun SettingsScreen(
                     Text("Minggu Perkuliahan Aktif", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Minggu ${state.calendarWeek} · ${state.calendarLabel}",
+                        text = listOfNotNull(state.calendarWeek?.let { "Minggu $it" }, state.calendarLabel).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textPrimary,
                     )

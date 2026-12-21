@@ -25,7 +25,7 @@ object TaskWeek {
     fun fromDeadline(deadlineEpochMs: Long?): Int? {
         val ms = deadlineEpochMs ?: return null
         val date = Instant.ofEpochMilli(ms).atZone(WIB).toLocalDate()
-        val pos = AcademicCalendar.positionAt(date)
+        val pos = AcademicCalendar.positionAt(date) ?: return null
         return pos.week.takeIf { pos.phase == AcademicCalendar.Phase.LECTURE }
     }
 

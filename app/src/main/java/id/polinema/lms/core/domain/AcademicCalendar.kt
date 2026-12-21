@@ -12,6 +12,9 @@ import java.time.temporal.TemporalAdjusters
  * adalah kuliah; minggu 17 untuk UAS/remedial dan tidak dihitung, jadi angkanya berhenti di 16.
  * Minggu libur di tengah semester (mis. Lebaran) tidak diberi nomor, jadi hitungan berhenti di
  * minggu terakhir sebelum libur.
+ *
+ * Tahun ajaran setelah kalender resmi terakhir dinonaktifkan sampai kalendernya terbit: tambahkan
+ * semesternya ke [OFFICIAL], perbarui [LAST_OFFICIAL_DAY], dan isi liburnya di [NationalHolidays].
  */
 object AcademicCalendar {
 
@@ -59,11 +62,23 @@ object AcademicCalendar {
         ),
     )
 
-    fun semester(startYear: Int, term: Term): Semester =
+    /** Hari terakhir kalender resmi: Sab 21 Agu '27, akhir libur semester Genap (baris minggu ke-26). */
+    val LAST_OFFICIAL_DAY: LocalDate = LocalDate.of(2027, 8, 21)
+
+    /** Keterangan untuk tanggal setelah [LAST_OFFICIAL_DAY]. */
+    val UNAVAILABLE_LABEL: String = OFFICIAL.last().startYear.let { "Kalender akademik ${it + 1}/${it + 2} belum tersedia" }
+
+    /**
+     * Tanggal terakhir yang bisa dibuka di kalender. `null` (tanpa batas) bila [today] sudah melewati
+     * kalender resmi, supaya tenggat mendatang tetap bisa dilihat walau tanpa nomor minggu.
+     */
+    fun browseLimit(today: LocalDate): LocalDate? = LAST_OFFICIAL_DAY.takeIf { today <= it }
+
+    private fun semester(startYear: Int, term: Term): Semester =
         OFFICIAL.firstOrNull { it.startYear == startYear && it.term == term } ?: estimate(startYear, term)
 
     /**
-     * Perkiraan untuk tahun ajaran yang kalendernya belum dimasukkan, mengikuti pola 2026/2027:
+     * Perkiraan untuk tahun ajaran lama yang kalendernya tidak dimasukkan, mengikuti pola 2026/2027:
      * Ganjil mulai Senin ke-4 Agustus, Genap mulai Senin ke-2 Februari, tanpa data libur.
      */
     private fun estimate(startYear: Int, term: Term): Semester {
@@ -74,8 +89,12 @@ object AcademicCalendar {
         return Semester(startYear, term, firstDay, isEstimate = true)
     }
 
-    /** Semester yang sedang berjalan (atau baru selesai) pada [date], beserta minggunya. */
-    fun positionAt(date: LocalDate): Position {
+    /**
+     * Semester yang sedang berjalan (atau baru selesai) pada [date], beserta minggunya. `null` bila
+     * kalender akademik untuk tanggal itu belum tersedia.
+     */
+    fun positionAt(date: LocalDate): Position? {
+        if (date > LAST_OFFICIAL_DAY) return null
         // Semester terakhir yang sudah dimulai pada tanggal ini.
         val candidates = listOf(date.year - 1, date.year).flatMap { y ->
             listOf(semester(y, Term.GANJIL), semester(y, Term.GENAP))
@@ -101,10 +120,10 @@ object AcademicCalendar {
     /**
      * Angka di kolom "Minggu ke" kalender resmi untuk baris yang memuat [date]. Berbeda dari
      * [Position.week], angka ini tidak berhenti di 16: setelah UAS hitungan berlanjut sampai semester
-     * berikutnya dimulai. `null` untuk minggu libur tanpa nomor.
+     * berikutnya dimulai. `null` untuk minggu libur tanpa nomor dan tanggal yang kalendernya belum tersedia.
      */
     fun weekNumberAt(date: LocalDate): Int? {
-        val semester = positionAt(date).semester
+        val semester = positionAt(date)?.semester ?: return null
         val thisWeek = weekStart(date)
         if (thisWeek in semester.breakWeeks) return null
         val elapsed = ChronoUnit.WEEKS.between(weekStart(semester.firstDay), thisWeek).toInt()

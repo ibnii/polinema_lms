@@ -38,8 +38,11 @@ data class SettingsUiState(
     val user: UserProfile? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val reminderRules: List<ReminderRule> = ReminderRules.DEFAULT,
-    /** Minggu menurut kalender akademik, mis. 16, dan labelnya, mis. "Ganjil 2026/2027 · libur semester". */
-    val calendarWeek: Int = 1,
+    /**
+     * Minggu menurut kalender akademik, mis. 16, dan labelnya, mis. "Ganjil 2026/2027 · libur semester".
+     * Minggu `null` bila kalender tahun ajaran ini belum tersedia.
+     */
+    val calendarWeek: Int? = null,
     /** Interval cek tugas baru di latar belakang, dalam menit. */
     val syncIntervalMinutes: Int = SyncInterval.DEFAULT_MINUTES,
     val calendarLabel: String = "",
@@ -82,7 +85,7 @@ class SettingsViewModel(
                 user = container.sessionStore.load()?.user,
                 themeMode = container.sessionStore.getThemeMode(),
                 reminderRules = container.sessionStore.getReminderRules(),
-                calendarWeek = position.week,
+                calendarWeek = position?.week,
                 syncIntervalMinutes = SyncInterval.get(appContext),
                 calendarLabel = DashboardMetricsCalculator.semesterLabel(position),
                 lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs),

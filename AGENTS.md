@@ -22,7 +22,7 @@ polinema_lms/
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
-    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
+    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema; tahun ajaran setelah `LAST_OFFICIAL_DAY` dinonaktifkan sampai kalender resminya dimasukkan), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
     │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), LocalFileWiper
     │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, RequestPriority (verifikasi latar mengalah pada permintaan pengguna), SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SiakadPresensiScraper (AJAX load_DataPresensiPerSemester per semester), SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText

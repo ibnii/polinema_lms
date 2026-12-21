@@ -150,7 +150,7 @@ class TasksViewModel(
             selectedWeek = inputs.week,
             weekCounts = inTab.mapNotNull { TaskWeek.of(it.meetingTitle, it.deadlineEpochMs) }
                 .groupingBy { it }.eachCount().toSortedMap(),
-            currentWeek = position.week.takeIf { position.phase == AcademicCalendar.Phase.LECTURE },
+            currentWeek = position?.week?.takeIf { position.phase == AcademicCalendar.Phase.LECTURE },
             hiddenCount = all.count { it.cmid in hiddenSet },
             hiddenCmids = hiddenSet,
             initialSeedAtMs = seedAtMs,
