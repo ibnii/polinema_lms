@@ -1,6 +1,7 @@
 package id.polinema.lms.core.network
 
 import id.polinema.lms.core.model.UserProfile
+import id.polinema.lms.core.scraper.SiakadPresensiScraper
 import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.security.InMemorySessionStore
 import id.polinema.lms.core.security.SessionCredentials
@@ -9,6 +10,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -117,5 +119,61 @@ class SessionCoordinatorTest {
         val html = "<div class='logininfo'>Anda masuk sebagai <a href='https://lmsslc.polinema.ac.id/user/profile.php?id=5'>Siti Aminah</a></div>"
         assertEquals("SITI AMINAH", SpadaScraper.extractMoodleUserName(html))
         assertEquals(null, SpadaScraper.extractMoodleUserName("<html><body>kosong</body></html>"))
+    }
+
+    @Test
+    fun seedsSavedSiakadCookieOnStartup() {
+        val store = InMemorySessionStore().apply {
+            save(
+                SessionCredentials(
+                    user = UserProfile("2441", "2441@polinema.ac.id", "BUDI", "TI", "TI 2G"),
+                    spadaCookie = "",
+                    moodleSession = "",
+                    lastAuthEpochMs = 1L,
+                    siakadCookie = "ci_session=abc",
+                ),
+            )
+        }
+        val jar = PersistentCookieJar(allowedHosts = setOf("siakad.polinema.ac.id"))
+        SessionCoordinator(store, PolinemaHttpClient(jar), jar, siakadScraper = null, spadaScraper = SpadaScraper(PolinemaHttpClient(jar)))
+        assertEquals("ci_session=abc", jar.exportHeaderForHost("siakad.polinema.ac.id"))
+    }
+
+    @Test
+    fun fetchPresensiCachesSnapshotForNextLaunch() = runTest {
+        val siakad = MockWebServer().apply { start() }
+        try {
+            val base = siakad.url("/").toString().trimEnd('/')
+            val page = """
+                <a href="$base/mahasiswa/presensi/index">Presensi</a>
+                <select id="idThnSem" name="idThnSem"><option value="20252">2025/2026 Genap</option></select>
+                <script>url: base_url+"mahasiswa/presensi/load_DataPresensiPerSemester/",</script>
+            """.trimIndent()
+            val table = """
+                <table><tr><th>NO</th><th>MATA KULIAH</th><th>PERTEMUAN</th><th>TANGGAL</th><th>ALPHA</th><th>IJIN</th><th>SAKIT</th></tr>
+                <tr><td>1</td><td>Desain Antarmuka</td><td>Minggu Ke-3</td><td>23/Feb/2026</td><td>4:0</td><td>0:0</td><td>0:0</td></tr>
+                <tr><td colspan="4">Total AIS</td><td colspan="3">4:0</td></tr></table>
+            """.trimIndent()
+            siakad.enqueue(MockResponse().setBody(page)) // beranda
+            siakad.enqueue(MockResponse().setBody(page)) // presensi
+            siakad.enqueue(MockResponse().setBody(table)) // ajax
+            val store = storeWithName("BUDI")
+            val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+            val client = PolinemaHttpClient(jar)
+            val coordinator = SessionCoordinator(
+                store, client, jar, siakadScraper = null, spadaScraper = SpadaScraper(client),
+                presensiScraper = SiakadPresensiScraper(client, base),
+            )
+
+            coordinator.fetchPresensi()
+
+            val cached = SessionCoordinator(store, client, jar, siakadScraper = null, spadaScraper = SpadaScraper(client)).cachedPresensi()
+            assertEquals("4:0", cached?.semesters?.single()?.report?.totalAis)
+            assertEquals("Desain Antarmuka", cached?.semesters?.single()?.report?.records?.single()?.courseName)
+            store.clear()
+            assertNull(store.getPresensiCache())
+        } finally {
+            siakad.shutdown()
+        }
     }
 }

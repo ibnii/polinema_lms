@@ -23,9 +23,9 @@ polinema_lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
     │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
-    │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), LocalFileWiper
+    │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), LocalFileWiper
     │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect, DownloadPaths
-    │   ├── scraper/                 # SiakadScraper, SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
+    │   ├── scraper/                 # SiakadScraper, SiakadPresensiScraper (AJAX load_DataPresensiPerSemester per semester), SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
     │   ├── database/                # AppDatabase, Entities, DAOs
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
@@ -41,6 +41,7 @@ polinema_lms/
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
         ├── more/                    # MoreMenuScreen & AboutScreen (versi, privasi, kode sumber, lisensi Nunito)
+        ├── presensi/                # PresensiScreen (total semua semester, tabel per semester, rincian; cache + login ulang via Credential Manager)
         ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema Sistem/Terang/Gelap/GitHub Dark, pembaruan, Logout)
         └── update/                  # UpdateScreen (cek, unduh, pasang APK rilis terbaru)
 ```
@@ -52,7 +53,7 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
 - **Build Debug APK:** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug`
 
 ## Gotchas & Hard Constraints
-1. **Zero Password Storage:** Password SiAkad hanya dipakai sekali saat login awal (`SiakadScraper.authenticate`), tidak pernah disimpan di Room DB, `EncryptedSharedPreferences`, atau log.
+1. **Zero Password Storage:** Password SiAkad hanya dipakai sekali saat login (`SiakadScraper.authenticate`), tidak pernah disimpan di Room DB, SharedPreferences, atau log. Yang disimpan (terenkripsi) hanya cookie sesi SiAkad (`SessionCredentials.siakadCookie`), cache presensi, dan penanda NIM yang passwordnya sudah ada di password manager (tidak ikut terhapus saat logout). Untuk login ulang ke SiAkad saat sesinya habis (Presensi), password diminta sesaat dari Android Credential Manager (`SiakadCredentials`, disimpan oleh password manager pengguna, bukan aplikasi); form password hanya cadangan.
 2. **Strict Host Allowlist & TLS On:** Cookie sesi hanya dikirim ke `siakad.polinema.ac.id`, `slc.polinema.ac.id`, `lmsslc.polinema.ac.id`. Satu-satunya jaringan lain adalah pembaruan aplikasi (`core/update`): permintaan publik tanpa cookie ke host GitHub (`api.github.com`, `github.com`, CDN aset rilis) lewat klien OkHttp terpisah, dan APK wajib cocok dengan `SHA256SUMS.txt` rilis sebelum dipasang. Verifikasi TLS selalu aktif; `res/raw/polinema_intermediates.pem` hanya membantu melengkapi rantai (bukan trust anchor) dan perlu diperbarui sebelum Nov 2027. Handshake SPADA selalu dimulai dari cookie SPADA/Moodle yang bersih (termasuk cookie domain-wide `.polinema.ac.id`).
 3. **`ClaudeToDoList.md`:** Kelima area logika kompleks sudah dipoles; sisa batasan per area (yang perlu diverifikasi di perangkat/akun nyata) dicatat di sana.
 4. **Draft vs Final Visual Contract:** Status `DRAFT` wajib tampil amber/peringatan dan **tidak** membatalkan pengingat deadline (WorkManager maupun alarm presisi); `SUBMITTED` tampil hijau.

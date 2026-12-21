@@ -41,6 +41,7 @@ Aplikasi memberi tahu saat ada versi baru. Buka **Lainnya → Pembaruan Aplikasi
 - **Kumpulkan tugas dari HP**: Online Text dan Upload File, dengan status *Draft* (amber) dan *Terkumpul* (hijau) yang jelas.
 - **Mata kuliah & materi**: 16 pertemuan per mata kuliah. Materi PDF, Excel, atau gambar bisa dibuka langsung di aplikasi.
 - **Nilai** per mata kuliah dan **Pesan Moodle** untuk chat dengan dosen dan teman.
+- **Presensi** langsung dari SiAkad: total alpha, ijin, dan sakit semua semester, tabel per semester, dan rincian per pertemuan. Tetap bisa dibuka offline.
 - **Notifikasi**: tugas baru dicek berkala (interval 15 menit sampai 12 jam, bisa diatur) dan pengingat menjelang deadline, bisa dengan alarm presisi.
 - **Tetap bisa dibuka offline**: data terakhir tersimpan di HP.
 - **Tampilan**: tema Sistem, Terang, Gelap, atau GitHub Dark, dan pindah tab dengan menggeser layar.
@@ -48,9 +49,9 @@ Aplikasi memberi tahu saat ada versi baru. Buka **Lainnya → Pembaruan Aplikasi
 ## Privasi & keamanan
 
 - **Tanpa server perantara.** Aplikasi terhubung langsung ke `siakad.polinema.ac.id`, `slc.polinema.ac.id`, dan `lmsslc.polinema.ac.id`. Selain itu hanya GitHub, untuk mengecek dan mengunduh pembaruan.
-- **Password tidak pernah disimpan.** Password SiAkad hanya dipakai sekali saat login. Yang disimpan hanya sesi login, dan sesi itu dienkripsi oleh Android Keystore.
+- **Password tidak pernah disimpan oleh aplikasi.** Password SiAkad hanya dipakai saat login. Yang disimpan hanya sesi login, dan sesi itu dienkripsi oleh Android Keystore. Kalau kamu mau, password bisa disimpan di Google Password Manager (lewat Credential Manager Android) supaya Presensi bisa memperbarui data tanpa mengetik ulang.
 - **Cookie hanya dikirim ke domain Polinema**, dan verifikasi sertifikat HTTPS selalu aktif.
-- **Data tetap di HP-mu.** Tugas, materi, dan nilai hanya tersimpan di perangkat dan dihapus saat logout.
+- **Data tetap di HP-mu.** Tugas, materi, nilai, dan presensi hanya tersimpan di perangkat dan dihapus saat logout.
 
 ## Pertanyaan umum
 

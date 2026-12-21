@@ -15,6 +15,7 @@ import id.polinema.lms.core.scraper.MoodleChatScraper
 import id.polinema.lms.core.scraper.MoodleCourseScraper
 import id.polinema.lms.core.scraper.MoodleGradesScraper
 import id.polinema.lms.core.scraper.MoodleSubmitScraper
+import id.polinema.lms.core.scraper.SiakadPresensiScraper
 import id.polinema.lms.core.scraper.SiakadScraper
 import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.security.SecureSessionStore
@@ -39,6 +40,7 @@ class AppContainer(private val appContext: Context) {
 
     val siakadScraper: SiakadScraper by lazy { SiakadScraper(httpClient) }
     val spadaScraper: SpadaScraper by lazy { SpadaScraper(httpClient) }
+    val siakadPresensiScraper: SiakadPresensiScraper by lazy { SiakadPresensiScraper(httpClient) }
 
     val sessionCoordinator: SessionCoordinator by lazy {
         SessionCoordinator(
@@ -47,6 +49,7 @@ class AppContainer(private val appContext: Context) {
             cookieJar = cookieJar,
             siakadScraper = siakadScraper,
             spadaScraper = spadaScraper,
+            presensiScraper = siakadPresensiScraper,
         )
     }
 

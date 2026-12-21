@@ -11,7 +11,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.LocalAutofillHighlightColor
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -121,6 +123,9 @@ fun PolinemaLmsTheme(
     CompositionLocalProvider(
         LocalPolinemaColors provides semantic,
         LocalReducedMotion provides reducedMotion,
+        // Sorotan autofill Compose digambar sebagai kotak di ATAS isian (menutupi teks, garis tepi,
+        // dan sudut bulat), jadi dimatikan; isian yang terisi sudah jelas dari teksnya.
+        LocalAutofillHighlightColor provides Color.Transparent,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

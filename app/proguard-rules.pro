@@ -16,3 +16,7 @@
 # Pertahankan nomor baris untuk stack trace yang bisa dibaca.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Credential Manager: penyedia Play Services dimuat lewat refleksi.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

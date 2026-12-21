@@ -18,6 +18,8 @@ data class SessionCredentials(
     val spadaCookie: String,
     val moodleSession: String,
     val lastAuthEpochMs: Long,
+    /** Cookie sesi SiAkad (bukan password), dipakai untuk mengambil presensi tanpa login ulang. */
+    val siakadCookie: String = "",
 )
 
 object SessionCodec {
@@ -40,12 +42,24 @@ interface SessionStore {
     fun getReminderOffsetsMinutes(): Set<Int> = ReminderRules.enabledOffsets(getReminderRules())
     fun getThemeMode(): ThemeMode
     fun setThemeMode(mode: ThemeMode)
+
+    /** Cache presensi SiAkad terakhir (JSON), ikut terhapus saat [clear]/logout. */
+    fun getPresensiCache(): String?
+    fun setPresensiCache(json: String?)
+
+    /**
+     * NIM yang passwordnya sudah disimpan ke password manager lewat Credential Manager (bukan
+     * passwordnya). Sengaja TIDAK ikut dihapus [clear]/logout, supaya dialog simpan tidak muncul lagi.
+     */
+    fun getCredentialSavedNim(): String?
+    fun setCredentialSavedNim(nim: String?)
 }
 
 class InMemorySessionStore : SessionStore {
     private var creds: SessionCredentials? = null
     private var reminderRules: List<ReminderRule> = ReminderRules.DEFAULT
     private var theme: ThemeMode = ThemeMode.LIGHT
+    private var presensi: String? = null
 
     override fun save(creds: SessionCredentials) {
         this.creds = creds
@@ -55,6 +69,21 @@ class InMemorySessionStore : SessionStore {
 
     override fun clear() {
         creds = null
+        presensi = null
+    }
+
+    override fun getPresensiCache(): String? = presensi
+
+    private var credentialSavedNim: String? = null
+
+    override fun getCredentialSavedNim(): String? = credentialSavedNim
+
+    override fun setCredentialSavedNim(nim: String?) {
+        credentialSavedNim = nim
+    }
+
+    override fun setPresensiCache(json: String?) {
+        presensi = json
     }
 
     override fun getReminderRules(): List<ReminderRule> = reminderRules
@@ -133,6 +162,19 @@ class SecureSessionStore internal constructor(
 
     override fun clear() {
         write(KEY_CREDS, null)
+        write(KEY_PRESENSI, null)
+    }
+
+    override fun getPresensiCache(): String? = read(KEY_PRESENSI)
+
+    override fun getCredentialSavedNim(): String? = read(KEY_CREDENTIAL_SAVED_NIM)
+
+    override fun setCredentialSavedNim(nim: String?) {
+        write(KEY_CREDENTIAL_SAVED_NIM, nim)
+    }
+
+    override fun setPresensiCache(json: String?) {
+        write(KEY_PRESENSI, json)
     }
 
     override fun getReminderRules(): List<ReminderRule> {
@@ -167,6 +209,8 @@ class SecureSessionStore internal constructor(
         internal const val KEY_REMINDER_HOURS = "reminder_hours"
         internal const val KEY_REMINDER_RULES = "reminder_rules"
         internal const val KEY_THEME = "theme_mode"
+        internal const val KEY_PRESENSI = "presensi_cache"
+        internal const val KEY_CREDENTIAL_SAVED_NIM = "credential_saved_nim"
         private val MIGRATED_KEYS = setOf(KEY_CREDS, KEY_REMINDER_HOURS, KEY_REMINDER_RULES, KEY_THEME)
 
         /**

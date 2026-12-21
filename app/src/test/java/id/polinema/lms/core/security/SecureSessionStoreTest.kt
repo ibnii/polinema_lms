@@ -87,4 +87,28 @@ class SecureSessionStoreTest {
         assertEquals("1 jam 30 menit", ReminderRules.durationLabel(90))
         assertEquals("15 menit", ReminderRules.durationLabel(15))
     }
+
+    @Test
+    fun logoutKeepsSavedCredentialMarkerButDropsPresensiCache() {
+        val store = InMemorySessionStore()
+        store.setPresensiCache("{}")
+        store.setCredentialSavedNim("244107020001")
+        store.clear()
+        assertNull(store.getPresensiCache())
+        assertEquals("244107020001", store.getCredentialSavedNim())
+    }
+
+    @Test
+    fun siakadCookieRoundTripsWithoutPassword() {
+        val creds = SessionCredentials(
+            user = UserProfile("2441", "a@b.c", "A", "TI", "TI 2G"),
+            spadaCookie = "S=1",
+            moodleSession = "M=2",
+            lastAuthEpochMs = 100L,
+            siakadCookie = "ci_session=xyz",
+        )
+        val encoded = SessionCodec.encode(creds)
+        assertFalse(encoded.contains("password", ignoreCase = true))
+        assertEquals("ci_session=xyz", SessionCodec.decode(encoded)?.siakadCookie)
+    }
 }

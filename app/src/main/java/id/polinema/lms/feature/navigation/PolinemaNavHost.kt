@@ -77,6 +77,8 @@ import id.polinema.lms.feature.dashboard.DashboardScreen
 import id.polinema.lms.feature.dashboard.DashboardViewModel
 import id.polinema.lms.feature.grades.GradesScreen
 import id.polinema.lms.feature.grades.GradesViewModel
+import id.polinema.lms.feature.presensi.PresensiScreen
+import id.polinema.lms.feature.presensi.PresensiViewModel
 import id.polinema.lms.feature.more.AboutScreen
 import id.polinema.lms.feature.more.MoreMenuScreen
 import id.polinema.lms.feature.settings.SettingsScreen
@@ -153,6 +155,7 @@ fun PolinemaNavHost(
     val coursesVm = remember(sessionGeneration) { CoursesViewModel(container) }
     val assignmentVm = remember(sessionGeneration) { AssignmentViewModel(container) }
     val gradesVm = remember(sessionGeneration) { GradesViewModel(container) }
+    val presensiVm = remember(sessionGeneration) { PresensiViewModel(container) }
     val chatVm = remember(sessionGeneration) { ChatViewModel(container) }
     val settingsVm = remember(sessionGeneration) { SettingsViewModel(container, appContext, onThemeChanged) }
 
@@ -294,6 +297,7 @@ fun PolinemaNavHost(
                                     studentName = user?.name.orEmpty(),
                                     nim = user?.nim.orEmpty(),
                                     onOpenGrades = { navController.navigate("grades") },
+                                    onOpenPresensi = { navController.navigate("presensi") { launchSingleTop = true } },
                                     onOpenChat = { navController.navigate("chat") },
                                     onOpenSettings = {
                                         settingsVm.reload()
@@ -353,6 +357,13 @@ fun PolinemaNavHost(
                 screen("grades") {
                     GradesScreen(
                         viewModel = gradesVm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                screen("presensi") {
+                    PresensiScreen(
+                        viewModel = presensiVm,
                         onBack = { navController.popBackStack() },
                     )
                 }

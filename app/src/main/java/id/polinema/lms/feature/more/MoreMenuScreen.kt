@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
@@ -49,6 +50,7 @@ fun MoreMenuScreen(
     studentName: String,
     nim: String,
     onOpenGrades: () -> Unit,
+    onOpenPresensi: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenSettings: () -> Unit,
     installedVersion: String,
@@ -100,6 +102,8 @@ fun MoreMenuScreen(
 
             WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
                 MenuRow(Icons.Outlined.Assessment, colors.submittedGreenFg, colors.submittedGreenBg, "Nilai", "Ringkasan & rincian per mata kuliah", onOpenGrades)
+                HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
+                MenuRow(Icons.Outlined.EventAvailable, colors.dangerFg, colors.dangerBg, "Presensi", "Alpha, ijin, dan sakit dari SiAkad", onOpenPresensi)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
                 MenuRow(Icons.AutoMirrored.Outlined.Chat, colors.primarySoftFg, colors.primarySoftBg, "Pesan Moodle", "Chat dengan dosen dan teman sekelas", onOpenChat)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))

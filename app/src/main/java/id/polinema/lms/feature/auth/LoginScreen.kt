@@ -46,6 +46,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.input.clearText
+import id.polinema.lms.core.security.SiakadCredentials
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +82,11 @@ fun LoginScreen(
     val state by viewModel.state.collectAsState()
     val colors = PolinemaTheme.colors
     var passwordVisible by remember { mutableStateOf(false) }
+    val nimState = rememberTextFieldState(state.nim)
+    // Sengaja bukan rememberSaveable: password tidak boleh masuk saved instance state.
+    val passwordState = remember { TextFieldState(state.password) }
+    LaunchedEffect(nimState) { snapshotFlow { nimState.text.toString() }.collect(viewModel::updateNim) }
+    LaunchedEffect(passwordState) { snapshotFlow { passwordState.text.toString() }.collect(viewModel::updatePassword) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -74,14 +94,41 @@ fun LoginScreen(
         onLoginSuccess()
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showSaveDialog by remember { mutableStateOf(false) }
+    // Autofill hanya untuk MENGISI (saran akun tersimpan di NIM & password). Penyimpanan lewat
+    // Credential Manager, jadi sesi autofill dibatalkan agar tidak muncul pop up simpan kedua.
+    val autofillManager = LocalAutofillManager.current
+    val finishLogin: () -> Unit = {
+        passwordState.clearText()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onLoginSuccess()
+        }
+    }
     LaunchedEffect(state.loginSuccess) {
         if (state.loginSuccess) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                onLoginSuccess()
-            }
+            autofillManager?.cancel()
+            if (viewModel.shouldOfferCredentialSave(nimState.text.toString())) showSaveDialog = true else finishLogin()
         }
+    }
+    if (showSaveDialog) {
+        // Dialog sendiri dulu (teks lembar Google tidak bisa diubah), baru lembar Credential Manager.
+        // Aplikasi tidak menyimpan password; Google Password Manager yang menyimpannya.
+        SavePasswordDialog(
+            onContinue = {
+                showSaveDialog = false
+                scope.launch {
+                    val nim = nimState.text.toString().trim()
+                    if (SiakadCredentials.offerToSave(context, nim, passwordState.text.toString())) {
+                        viewModel.markCredentialSaved(nim)
+                    }
+                    finishLogin()
+                }
+            },
+        )
     }
 
     Column(
@@ -129,28 +176,27 @@ fun LoginScreen(
             modifier = Modifier.warmShadow(),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
+                // Field berbasis TextFieldState (syarat autofill Compose). NIM/password diisi dari password manager;
+                // simpan password lewat Credential Manager setelah login.
                 OutlinedTextField(
-                    value = state.nim,
-                    onValueChange = viewModel::updateNim,
+                    state = nimState,
                     label = { Text("NIM Mahasiswa") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = !state.isLoading,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Next,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 )
 
                 Spacer(Modifier.height(14.dp))
 
-                OutlinedTextField(
-                    value = state.password,
-                    onValueChange = viewModel::updatePassword,
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text("Password SiAkad") },
-                    singleLine = true,
                     enabled = !state.isLoading,
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
@@ -163,8 +209,8 @@ fun LoginScreen(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { viewModel.submitLogin() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    onKeyboardAction = { viewModel.submitLogin() },
+                    modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
                 )
 
                 if (state.errorMessage != null) {

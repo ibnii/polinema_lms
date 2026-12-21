@@ -2,13 +2,17 @@ package id.polinema.lms.core.network
 
 import id.polinema.lms.core.model.CourseSummary
 import id.polinema.lms.core.model.UserProfile
+import id.polinema.lms.core.scraper.PresensiSnapshot
 import id.polinema.lms.core.scraper.SiakadAuthResult
+import id.polinema.lms.core.scraper.SiakadLoginRequiredException
+import id.polinema.lms.core.scraper.SiakadPresensiScraper
 import id.polinema.lms.core.scraper.SiakadScraper
 import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.scraper.TaskTreeResult
 import id.polinema.lms.core.security.SessionCredentials
 import id.polinema.lms.core.security.SessionStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -22,12 +26,14 @@ class SessionCoordinator(
     private val cookieJar: PersistentCookieJar,
     private val siakadScraper: SiakadScraper?,
     private val spadaScraper: SpadaScraper,
+    private val presensiScraper: SiakadPresensiScraper? = null,
 ) {
     private val refreshMutex = Mutex()
 
     init {
         sessionStore.load()?.let { saved ->
             cookieJar.seedCookies(saved.spadaCookie, saved.moodleSession)
+            cookieJar.seedHostCookie(SIAKAD_HOST, saved.siakadCookie)
         }
     }
 
@@ -38,6 +44,11 @@ class SessionCoordinator(
         cookieJar.clear()
         val result = scraper.authenticate(nim, password)
         if (result !is SiakadAuthResult.Success) return result
+
+        // Simpan cookie SiAkad dan ambil presensi sekarang, sebelum handshake SPADA membersihkan
+        // cookie domain-wide `.polinema.ac.id`. Gagal di sini tidak membatalkan login.
+        val siakadCookie = cookieJar.exportHeaderForHost(SIAKAD_HOST)
+        prefetchPresensi()
 
         return try {
             val established = spadaScraper.establishSpadaAndMoodleSession(result.profile)
@@ -53,8 +64,10 @@ class SessionCoordinator(
                     spadaCookie = established.spadaCookie,
                     moodleSession = established.moodleSession,
                     lastAuthEpochMs = System.currentTimeMillis(),
+                    siakadCookie = siakadCookie,
                 ),
             )
+            cookieJar.seedHostCookie(SIAKAD_HOST, siakadCookie)
             SiakadAuthResult.Success(finalProfile)
         } catch (e: CancellationException) {
             throw e
@@ -187,6 +200,54 @@ class SessionCoordinator(
         return spadaScraper.fetchCourses()
     }
 
+    /** Presensi terakhir yang tersimpan (tanpa jaringan). */
+    fun cachedPresensi(): PresensiSnapshot? = PresensiSnapshot.decode(sessionStore.getPresensiCache())
+
+    /**
+     * Ambil presensi dengan cookie SiAkad tersimpan lalu perbarui cache. Melempar
+     * [SiakadLoginRequiredException] bila sesi SiAkad di server sudah berakhir.
+     */
+    suspend fun fetchPresensi(): PresensiSnapshot {
+        val scraper = presensiScraper ?: error("SiakadPresensiScraper tidak tersedia.")
+        if (cookieJar.exportHeaderForHost(SIAKAD_HOST).isBlank()) {
+            sessionStore.load()?.siakadCookie?.let { cookieJar.seedHostCookie(SIAKAD_HOST, it) }
+        }
+        val snapshot = PresensiSnapshot(System.currentTimeMillis(), scraper.fetchAll())
+        sessionStore.setPresensiCache(snapshot.encode())
+        return snapshot
+    }
+
+    /**
+     * Masuk ulang ke SiAkad saja (password dipakai sekali, tidak disimpan) bila sesi SiAkad
+     * di server sudah berakhir, lalu simpan cookie barunya.
+     */
+    suspend fun reauthenticateSiakad(password: String): SiakadAuthResult {
+        val scraper = siakadScraper ?: return SiakadAuthResult.NetworkError("SiakadScraper tidak tersedia.")
+        val saved = sessionStore.load() ?: throw SessionExpiredException()
+        cookieJar.clearHost(SIAKAD_HOST)
+        val result = scraper.authenticate(saved.user.nim, password)
+        if (result is SiakadAuthResult.Success) {
+            presensiScraper?.reset()
+            val cookie = cookieJar.exportHeaderForHost(SIAKAD_HOST)
+            sessionStore.load()?.let { sessionStore.save(it.copy(siakadCookie = cookie)) }
+        }
+        return result
+    }
+
+    private suspend fun prefetchPresensi() {
+        if (presensiScraper == null) return
+        try {
+            withTimeoutOrNull(PRESENSI_PREFETCH_TIMEOUT_MS) {
+                val snapshot = PresensiSnapshot(System.currentTimeMillis(), presensiScraper.fetchAll())
+                sessionStore.setPresensiCache(snapshot.encode())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Presensi bisa diambil lagi dari layarnya; login tetap lanjut.
+        }
+    }
+
     fun logout() {
         cookieJar.clear()
         sessionStore.clear()
@@ -203,6 +264,9 @@ class SessionCoordinator(
     }
 
     companion object {
+        private const val SIAKAD_HOST = "siakad.polinema.ac.id"
+        private const val PRESENSI_PREFETCH_TIMEOUT_MS = 15_000L
+
         /** Nama cadangan SiAkad ("MAHASISWA <NIM>") atau kosong: belum ada nama asli. */
         fun isFallbackName(user: UserProfile): Boolean =
             user.name.isBlank() || user.name.trim().startsWith("MAHASISWA ${user.nim}", ignoreCase = true)

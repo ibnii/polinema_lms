@@ -32,6 +32,14 @@ class LoginViewModel(
         _state.value = _state.value.copy(password = value, errorMessage = null)
     }
 
+    /** Dialog simpan password tidak perlu muncul bila password NIM ini sudah ada di password manager. */
+    fun shouldOfferCredentialSave(nim: String): Boolean =
+        container.sessionStore.getCredentialSavedNim() != nim.trim()
+
+    fun markCredentialSaved(nim: String) {
+        container.sessionStore.setCredentialSavedNim(nim.trim())
+    }
+
     fun submitLogin() {
         val current = _state.value
         if (current.isLoading) return
