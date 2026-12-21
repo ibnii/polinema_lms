@@ -20,8 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -55,6 +55,7 @@ fun MoreMenuScreen(
     /** Versi baru yang tersedia; bukan null = tampilkan titik merah. */
     availableUpdate: String?,
     onOpenUpdate: () -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
     val colors = PolinemaTheme.colors
     Column(
@@ -133,6 +134,17 @@ fun MoreMenuScreen(
                 }
             }
 
+            WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
+                MenuRow(
+                    icon = Icons.Outlined.Info,
+                    tint = colors.textSecondary,
+                    tintBg = colors.ground,
+                    title = "About",
+                    subtitle = "Tentang aplikasi, privasi, dan lisensi",
+                    onClick = onOpenAbout,
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.Top,
@@ -177,6 +189,5 @@ private fun MenuRow(
             Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = colors.textSecondary)
     }
 }

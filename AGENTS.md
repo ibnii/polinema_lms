@@ -22,7 +22,7 @@ polinema_lms/
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
-    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
+    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
     │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), LocalFileWiper
     │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
@@ -34,13 +34,13 @@ polinema_lms/
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
         ├── dashboard/               # DashboardScreen (kalender akademik bulanan dengan keterangan tanggal merah, Minggu N/16, KPI, prioritas)
-        ├── tasks/                   # TasksScreen (filter, search, verifikasi Moodle)
+        ├── tasks/                   # TasksScreen (filter status & minggu kuliah, search, verifikasi Moodle)
         ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)
         ├── chat/                    # ChatListScreen & ChatThreadScreen
         ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
-        ├── more/                    # MoreMenuScreen
+        ├── more/                    # MoreMenuScreen & AboutScreen (versi, privasi, kode sumber, lisensi Nunito)
         ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema Sistem/Terang/Gelap/GitHub Dark, pembaruan, Logout)
         └── update/                  # UpdateScreen (cek, unduh, pasang APK rilis terbaru)
 ```

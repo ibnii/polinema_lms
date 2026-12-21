@@ -77,6 +77,7 @@ import id.polinema.lms.feature.dashboard.DashboardScreen
 import id.polinema.lms.feature.dashboard.DashboardViewModel
 import id.polinema.lms.feature.grades.GradesScreen
 import id.polinema.lms.feature.grades.GradesViewModel
+import id.polinema.lms.feature.more.AboutScreen
 import id.polinema.lms.feature.more.MoreMenuScreen
 import id.polinema.lms.feature.settings.SettingsScreen
 import id.polinema.lms.core.update.AppUpdater
@@ -301,6 +302,7 @@ fun PolinemaNavHost(
                                     installedVersion = updater.installedVersion,
                                     availableUpdate = availableUpdate,
                                     onOpenUpdate = { navController.navigate("update") { launchSingleTop = true } },
+                                    onOpenAbout = { navController.navigate("about") { launchSingleTop = true } },
                                 )
                             }
                         }
@@ -393,6 +395,9 @@ fun PolinemaNavHost(
                             }
                         },
                     )
+                }
+                screen("about") {
+                    AboutScreen(onBack = { navController.popBackStack() })
                 }
                 screen("update") {
                     val updateVm = remember { UpdateViewModel(appContext) }

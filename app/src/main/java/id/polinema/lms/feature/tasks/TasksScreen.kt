@@ -1,5 +1,6 @@
 package id.polinema.lms.feature.tasks
 
+import id.polinema.lms.core.ui.components.containHorizontalScroll
 import id.polinema.lms.core.model.TaskStatus
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Refresh
@@ -42,6 +45,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -143,7 +148,7 @@ fun TasksScreen(
                 subtitle = if (state.isRefreshing) {
                     "Memeriksa status di Moodle…"
                 } else {
-                    "${state.tabCounts[TaskFilterTab.ALL] ?: 0} tugas · ${state.verifiedCount} terverifikasi Moodle" +
+                    "${state.totalCount} tugas · ${state.verifiedCount} terverifikasi Moodle" +
                         if (state.hiddenCount > 0) " · ${state.hiddenCount} disembunyikan" else ""
                 },
             ) {
@@ -158,10 +163,24 @@ fun TasksScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(10.dp))
+            val pillRowState = rememberLazyListState()
             LazyRow(
+                state = pillRowState,
+                modifier = Modifier.containHorizontalScroll(pillRowState),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item(key = "week") {
+                    WeekPill(
+                        selectedWeek = state.selectedWeek,
+                        weekCounts = state.weekCounts,
+                        currentWeek = state.currentWeek,
+                        onSelect = { week ->
+                            haptics.tick()
+                            viewModel.selectWeek(week)
+                        },
+                    )
+                }
                 items(TaskFilterTab.entries) { tab ->
                     FilterPill(
                         label = tab.label,
@@ -220,11 +239,14 @@ fun TasksScreen(
                                 body = if (state.query.isNotBlank()) {
                                     "Tidak ada tugas berisi \"${state.query}\". Coba kata lain atau filter Semua."
                                 } else {
-                                    "Belum ada tugas \"${state.selectedTab.label}\". Pilih filter lain atau tarik ke bawah untuk sinkron."
+                                    "Belum ada tugas \"${state.selectedTab.label}\"" +
+                                        (state.selectedWeek?.let { " di minggu $it" } ?: "") +
+                                        ". Pilih filter lain atau tarik ke bawah untuk sinkron."
                                 },
-                                actionLabel = if (state.selectedTab != TaskFilterTab.ALL || state.query.isNotBlank()) "Lihat semua tugas" else null,
+                                actionLabel = if (state.selectedTab != TaskFilterTab.ALL || state.query.isNotBlank() || state.selectedWeek != null) "Lihat semua tugas" else null,
                                 onAction = {
                                     viewModel.updateQuery("")
+                                    viewModel.selectWeek(null)
                                     viewModel.selectTab(TaskFilterTab.ALL)
                                 },
                             )
@@ -324,6 +346,107 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
             cursorColor = colors.primaryBlue,
         ),
         modifier = modifier.fillMaxWidth().warmShadow(shape, 0.7f),
+    )
+}
+
+/**
+ * Pil "Minggu" di depan pil status: membuka daftar minggu kuliah yang punya tugas (menurut tab dan
+ * pencarian aktif). Saat satu minggu dipilih, pil ikut gelap seperti pil status terpilih.
+ */
+@Composable
+private fun WeekPill(
+    selectedWeek: Int?,
+    weekCounts: Map<Int, Int>,
+    currentWeek: Int?,
+    onSelect: (Int?) -> Unit,
+) {
+    val colors = PolinemaTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val selected = selectedWeek != null
+    val bg by animateColorAsState(if (selected) colors.textPrimary else colors.surfaceCard, tween(PolinemaMotion.SHORT), label = "weekBg")
+    val fg by animateColorAsState(if (selected) colors.ground else colors.textPrimary, tween(PolinemaMotion.SHORT), label = "weekFg")
+    val shape = RoundedCornerShape(999.dp)
+    // Minggu terpilih tetap ada di daftar walau di tab ini kosong, supaya bisa dilihat & diganti.
+    val weeks = (weekCounts.keys + listOfNotNull(selectedWeek)).toSortedSet()
+    Box {
+        Row(
+            modifier = Modifier
+                .then(if (selected) Modifier else Modifier.warmShadow(shape, 0.6f))
+                .clip(shape)
+                .background(bg)
+                .clickable(onClickLabel = "Pilih minggu") { open = true }
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(start = 16.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                selectedWeek?.let { "Minggu $it" } ?: "Minggu",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+                color = fg,
+            )
+            Spacer(Modifier.width(2.dp))
+            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colors.surfaceCard,
+            modifier = Modifier.heightIn(max = 420.dp),
+        ) {
+            WeekMenuItem("Semua minggu", count = null, checked = selectedWeek == null) {
+                open = false
+                onSelect(null)
+            }
+            if (weeks.isEmpty()) {
+                Text(
+                    "Belum ada tugas dengan minggu kuliah",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+            weeks.forEach { week ->
+                WeekMenuItem(
+                    label = if (week == currentWeek) "Minggu $week · minggu ini" else "Minggu $week",
+                    count = weekCounts[week] ?: 0,
+                    checked = week == selectedWeek,
+                ) {
+                    open = false
+                    onSelect(week)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekMenuItem(label: String, count: Int?, checked: Boolean, onClick: () -> Unit) {
+    val colors = PolinemaTheme.colors
+    DropdownMenuItem(
+        text = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR),
+                    color = if (checked) colors.primaryBlue else colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (count != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "$count",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+        },
+        trailingIcon = if (checked) {
+            { Icon(Icons.Outlined.Check, contentDescription = "Dipilih", tint = colors.primaryBlue, modifier = Modifier.size(20.dp)) }
+        } else null,
+        onClick = onClick,
+        modifier = Modifier.defaultMinSize(minWidth = 200.dp),
     )
 }
 

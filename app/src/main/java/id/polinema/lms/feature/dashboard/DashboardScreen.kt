@@ -1,5 +1,7 @@
 package id.polinema.lms.feature.dashboard
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import id.polinema.lms.core.ui.components.containHorizontalScroll
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -165,7 +167,10 @@ fun DashboardScreen(
                 item(key = "calendar") { AcademicCalendarCard() }
 
                 item(key = "quick") {
+                    val quickRowState = rememberLazyListState()
                     LazyRow(
+                        state = quickRowState,
+                        modifier = Modifier.containHorizontalScroll(quickRowState),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 10.dp),
                     ) {
@@ -213,7 +218,10 @@ fun DashboardScreen(
                     item(key = "pinned") {
                         Column {
                             SectionHeader("Mata kuliah disematkan")
+                            val pinnedRowState = rememberLazyListState()
                             LazyRow(
+                                state = pinnedRowState,
+                                modifier = Modifier.containHorizontalScroll(pinnedRowState),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 12.dp),
                             ) {

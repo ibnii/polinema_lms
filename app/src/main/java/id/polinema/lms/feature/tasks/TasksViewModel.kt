@@ -6,6 +6,8 @@ import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
+import id.polinema.lms.core.domain.AcademicCalendar
+import id.polinema.lms.core.domain.TaskWeek
 import id.polinema.lms.core.domain.TaskSyncEngine
 import id.polinema.lms.core.model.TaskStatus
 import id.polinema.lms.feature.dashboard.DashboardMetricsCalculator
@@ -37,10 +39,13 @@ object TasksFilterEngine {
         hideWrongClass: Boolean,
         initialSeedAtMs: Long? = null,
         nowMs: Long = System.currentTimeMillis(),
+        /** Minggu kuliah (lihat [TaskWeek]); `null` = semua minggu. */
+        week: Int? = null,
     ): List<TaskEntity> {
         val q = query.trim().lowercase()
         return tasks.filter { t ->
             if (hideWrongClass && t.isWrongClass) return@filter false
+            if (week != null && TaskWeek.of(t.meetingTitle, t.deadlineEpochMs) != week) return@filter false
             val matchesFilter = when (filter) {
                 TaskFilterTab.ALL -> true
                 TaskFilterTab.NEW -> t.status != TaskStatus.SUBMITTED &&
@@ -69,6 +74,14 @@ data class TasksUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val tabCounts: Map<TaskFilterTab, Int> = emptyMap(),
+    /** Semua tugas (tanpa filter status/minggu), untuk subjudul. */
+    val totalCount: Int = 0,
+    /** Minggu yang dipilih; `null` = semua minggu. */
+    val selectedWeek: Int? = null,
+    /** Jumlah tugas per minggu yang punya tugas, menurut tab status & pencarian aktif. */
+    val weekCounts: Map<Int, Int> = emptyMap(),
+    /** Minggu kuliah saat ini, atau `null` di luar minggu kuliah. */
+    val currentWeek: Int? = null,
     val hiddenCount: Int = 0,
     /** cmid tugas yang disembunyikan pengguna; tetap ditampilkan tetapi diredupkan. */
     val hiddenCmids: Set<String> = emptySet(),
@@ -80,6 +93,7 @@ private data class FilterInputs(
     val tab: TaskFilterTab,
     val query: String,
     val hideWrongClass: Boolean,
+    val week: Int?,
 )
 
 class TasksViewModel(
@@ -91,11 +105,12 @@ class TasksViewModel(
         runCatching { TaskFilterTab.valueOf(initialFilter) }.getOrDefault(TaskFilterTab.ALL),
     )
     private val query = MutableStateFlow("")
+    private val selectedWeek = MutableStateFlow<Int?>(null)
     private val hideWrongClass = MutableStateFlow(true)
     private val refreshing = MutableStateFlow(false)
     private val errorMsg = MutableStateFlow<String?>(null)
 
-    private val filterInputs = combine(selectedTab, query, hideWrongClass) { t, q, h -> FilterInputs(t, q, h) }
+    private val filterInputs = combine(selectedTab, query, hideWrongClass, selectedWeek) { t, q, h, w -> FilterInputs(t, q, h, w) }
     private val metaInputs = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
@@ -111,18 +126,25 @@ class TasksViewModel(
         val (seedAtMs, hiddenSet) = meta
         val visible = all
         val now = System.currentTimeMillis()
+        val inTab = TasksFilterEngine.filter(visible, inputs.tab, inputs.query, inputs.hideWrongClass, initialSeedAtMs = seedAtMs, nowMs = now)
+        val position = AcademicCalendar.positionAt(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Jakarta")))
         TasksUiState(
             selectedTab = inputs.tab,
             query = inputs.query,
             hideWrongClass = inputs.hideWrongClass,
             hiddenWrongClassCount = all.count { it.isWrongClass },
             verifiedCount = all.count { it.verified && !it.isWrongClass },
-            items = TasksFilterEngine.filter(visible, inputs.tab, inputs.query, inputs.hideWrongClass, initialSeedAtMs = seedAtMs, nowMs = now),
+            items = if (inputs.week == null) inTab else inTab.filter { TaskWeek.of(it.meetingTitle, it.deadlineEpochMs) == inputs.week },
             isRefreshing = isSyncing,
             errorMessage = err,
             tabCounts = TaskFilterTab.entries.associateWith { tab ->
-                TasksFilterEngine.filter(visible, tab, "", inputs.hideWrongClass, initialSeedAtMs = seedAtMs, nowMs = now).size
+                TasksFilterEngine.filter(visible, tab, "", inputs.hideWrongClass, initialSeedAtMs = seedAtMs, nowMs = now, week = inputs.week).size
             },
+            totalCount = visible.count { !inputs.hideWrongClass || !it.isWrongClass },
+            selectedWeek = inputs.week,
+            weekCounts = inTab.mapNotNull { TaskWeek.of(it.meetingTitle, it.deadlineEpochMs) }
+                .groupingBy { it }.eachCount().toSortedMap(),
+            currentWeek = position.week.takeIf { position.phase == AcademicCalendar.Phase.LECTURE },
             hiddenCount = all.count { it.cmid in hiddenSet },
             hiddenCmids = hiddenSet,
             initialSeedAtMs = seedAtMs,
@@ -132,6 +154,10 @@ class TasksViewModel(
 
     fun selectTab(tab: TaskFilterTab) {
         selectedTab.value = tab
+    }
+
+    fun selectWeek(week: Int?) {
+        selectedWeek.value = week
     }
 
     fun updateQuery(value: String) {
