@@ -6,14 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,9 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.IconButton
@@ -46,7 +43,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +63,6 @@ import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------------------- waktu hidup
 
@@ -247,133 +242,15 @@ fun AllClearNote(submittedCount: Int, modifier: Modifier = Modifier) {
     }
 }
 
-// --------------------------------------------------------------------------------- kartu tugas
+// --------------------------------------------------------------------------------- baris tugas
 
 /**
- * Kartu tugas satu-ide. Tekan = buka detail, tekan-tahan = pratinjau cepat (berisi "Buka di Moodle").
- * Tidak ada gestur geser agar tidak bertabrakan dengan geser antar halaman; menyembunyikan
- * dilakukan lewat tombol mata di pojok kartu. Tugas tersembunyi tetap tampil, hanya diredupkan.
- */
-@Composable
-fun TaskCard(
-    task: TaskEntity,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-    isNew: Boolean = false,
-    onPreview: (() -> Unit)? = null,
-    onOpenInMoodle: (() -> Unit)? = null,
-    isHidden: Boolean = false,
-    onToggleHidden: (() -> Unit)? = null,
-) {
-    val haptics = rememberHaptics()
-    val now by rememberLiveNow(task.deadlineEpochMs)
-    val countdown = DateUtils.formatCountdownLabel(task.deadlineEpochMs, now)
-    Box(
-        modifier
-            .sharedTaskBounds(task.cmid)
-            .semantics {
-                if (onOpenInMoodle != null || onPreview != null) {
-                    customActions = buildList {
-                        onOpenInMoodle?.let { add(CustomAccessibilityAction("Buka di Moodle") { it(); true }) }
-                        onPreview?.let { add(CustomAccessibilityAction("Pratinjau cepat") { it(); true }) }
-                    }
-                }
-            },
-    ) {
-        TaskCardBody(
-            task = task,
-            now = now,
-            countdown = countdown,
-            isNew = isNew,
-            onOpen = onOpen,
-            onLongPress = onPreview?.let { p -> { haptics.longPress(); p() } },
-            isHidden = isHidden,
-            onToggleHidden = onToggleHidden?.let { t -> { haptics.confirm(); t() } },
-        )
-    }
-}
-
-@Composable
-private fun TaskCardBody(
-    task: TaskEntity,
-    now: Long,
-    countdown: id.polinema.lms.core.domain.CountdownDisplay,
-    isNew: Boolean,
-    onOpen: () -> Unit,
-    onLongPress: (() -> Unit)?,
-    isHidden: Boolean = false,
-    onToggleHidden: (() -> Unit)? = null,
-) {
-    val colors = PolinemaTheme.colors
-    val reduced = LocalReducedMotion.current
-    // Tugas tersembunyi diredupkan (bukan dihilangkan); tombol mata tetap terang agar mudah ditemukan.
-    val dim by animateFloatAsState(
-        targetValue = if (isHidden) 0.45f else 1f,
-        animationSpec = if (reduced) snap() else tween(PolinemaMotion.MEDIUM),
-        label = "hiddenDim",
-    )
-    val deadlineColor = when {
-        task.status == TaskStatus.SUBMITTED -> colors.textSecondary
-        countdown.urgency == UrgencyLevel.OVERDUE || countdown.urgency == UrgencyLevel.CRITICAL -> colors.dangerFg
-        countdown.urgency == UrgencyLevel.WARNING -> colors.draftAmberFg
-        else -> colors.textSecondary
-    }
-    WarmCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen, onLongClick = onLongPress, contentPadding = Dp4.Compact) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).alpha(dim), verticalAlignment = Alignment.CenterVertically) {
-                CourseTag(task.courseTitle, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                StatusPill(status = task.status, urgency = countdown.urgency, relativeCountdown = countdown.relativeLabel, isNew = isNew)
-            }
-            if (onToggleHidden != null) {
-                IconButton(
-                    onClick = onToggleHidden,
-                    modifier = Modifier.padding(start = 4.dp).size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = if (isHidden) "Tampilkan lagi tugas ini" else "Sembunyikan tugas ini",
-                        tint = if (isHidden) colors.primaryBlue else colors.textSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Column(Modifier.alpha(dim)) {
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = deadlineColor, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
-                    color = deadlineColor,
-                    maxLines = 1,
-                )
-                if (!task.meetingTitle.isBlank()) {
-                    Text(
-                        text = " · ${task.meetingTitle}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Tugas sebagai baris tanpa kartu, untuk panel Beranda. Interaksinya sama dengan [TaskCard].
- * [sharedBounds] dimatikan bila tugas yang sama sudah tampil di bagian lain layar.
+ * Tugas sebagai baris tanpa kartu, untuk panel Beranda dan kartu mata kuliah di Tugas. Tekan = buka
+ * detail, tekan-tahan = pratinjau cepat. Tidak ada gestur geser agar tidak bertabrakan dengan geser
+ * antar halaman. Tugas tersembunyi tetap tampil, hanya diredupkan.
+ *
+ * [sharedBounds] dimatikan bila tugas yang sama sudah tampil di bagian lain layar. [showCourse]
+ * dimatikan di dalam kartu mata kuliah: monogram hilang dan judul pertemuan menggantikan nama MK.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -387,6 +264,8 @@ fun TaskRow(
     isHidden: Boolean = false,
     onToggleHidden: (() -> Unit)? = null,
     sharedBounds: Boolean = true,
+    showCourse: Boolean = true,
+    showSubmittedPill: Boolean = true,
 ) {
     val colors = PolinemaTheme.colors
     val haptics = rememberHaptics()
@@ -408,8 +287,8 @@ fun TaskRow(
     val clock = task.deadlineEpochMs?.let(DateUtils::formatClockWib)
     val day = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now).removeSuffix(clock.orEmpty()).trimEnd(' ', ',', '·')
     // Sisa hari sudah terbaca dari kalender: pil hanya untuk status dan urgensi.
-    val showPill = submitted || task.status == TaskStatus.DRAFT || isNew ||
-        (countdown.urgency != UrgencyLevel.NORMAL && countdown.urgency != UrgencyLevel.NONE)
+    val showPill = (submitted && showSubmittedPill) || task.status == TaskStatus.DRAFT || (isNew && !submitted) ||
+        (!submitted && countdown.urgency != UrgencyLevel.NORMAL && countdown.urgency != UrgencyLevel.NONE)
 
     Row(
         modifier = modifier
@@ -431,7 +310,8 @@ fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f).alpha(dim), verticalAlignment = Alignment.CenterVertically) {
-            CourseMonogram(task.courseTitle)
+            // Tanpa monogram, judul tetap sejajar dengan nama MK di kepala kartu.
+            if (showCourse) CourseMonogram(task.courseTitle) else Spacer(Modifier.width(44.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -441,13 +321,16 @@ fun TaskRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    CourseFilter.cleanCourseName(task.courseTitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val subtitle = if (showCourse) CourseFilter.cleanCourseName(task.courseTitle) else task.meetingTitle
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -493,6 +376,8 @@ fun TaskPreviewSheet(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onOpenInMoodle: () -> Unit,
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
 ) {
     val colors = PolinemaTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -539,6 +424,15 @@ fun TaskPreviewSheet(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text("Buka di Moodle", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary) }
+            if (onToggleHidden != null) {
+                TextButton(onClick = onToggleHidden, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
+                    Text(
+                        if (isHidden) "Tampilkan lagi" else "Sembunyikan",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primaryBlue,
+                    )
+                }
+            }
         }
     }
 }

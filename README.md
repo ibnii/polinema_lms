@@ -37,7 +37,7 @@ Aplikasi memberi tahu saat ada versi baru. Buka **Lainnya → Pembaruan Aplikasi
 ## Fitur
 
 - **Beranda**: kalender akademik sebulan penuh dengan titik di setiap tanggal tenggat, minggu kuliah ke-N, dan tanggal merah. Ketuk tanggal untuk melihat tugasnya; tugas berikutnya dan yang terlewat ada di bawahnya.
-- **Tugas**: filter status (Baru, Belum, Draft, Hari Ini, Selesai) dan filter minggu kuliah 1–16, pencarian, status yang diverifikasi langsung ke Moodle, serta tombol untuk menyembunyikan tugas lama.
+- **Tugas**: satu kartu per mata kuliah, diurutkan dari tenggat terdekat, dengan jumlah tugas terkumpul dan terlewat. Ada pencarian (judul, mata kuliah, atau "minggu 8"), status yang diverifikasi langsung ke Moodle, dan pilihan untuk menyembunyikan tugas.
 - **Kumpulkan tugas dari HP**: Online Text dan Upload File, dengan status *Draft* (amber) dan *Terkumpul* (hijau) yang jelas.
 - **Mata kuliah & materi**: 16 pertemuan per mata kuliah. Materi PDF, Excel, atau gambar bisa dibuka langsung di aplikasi.
 - **Nilai** per mata kuliah dan **Pesan Moodle** untuk chat dengan dosen dan teman.

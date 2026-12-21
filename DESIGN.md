@@ -199,16 +199,6 @@ components:
     typography: "{typography.label-small}"
     rounded: "{rounded.pill}"
     padding: "4dp 10dp"
-  filter-pill:
-    backgroundColor: "{colors.surface-card}"
-    textColor: "{colors.text-primary}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "0 16dp"
-    height: "48dp"
-  filter-pill-selected:
-    backgroundColor: "{colors.text-primary}"
-    textColor: "{colors.ground}"
   search-field:
     backgroundColor: "{colors.surface-card}"
     textColor: "{colors.text-primary}"
@@ -249,7 +239,7 @@ PolinemaLMS terasa seperti aplikasi konsumen yang ramah, bukan portal kampus. Da
 
 Warna bekerja hemat dan bermakna. Biru aksi hanya menempel pada yang bisa ditekan; amber, hijau, dan merah hanya muncul ketika membawa status (Draft, Terkumpul, Terlewat/kritis); warna identitas mata kuliah dikecilkan menjadi titik dan monogram. Kepadatan sedang: jarak antar kartu 12dp, padding kartu 16–18dp, target sentuh minimal 48dp.
 
-Gerak bersifat responsif, bukan pertunjukan: ease-out eksponensial, durasi 160/240/360ms, daftar muncul bertahap sekali saja, dan semuanya mati bila pengguna mematikan animasi sistem. Interaksi terasa fisik lewat haptik yang dipetakan konsisten dan gestur geser/tahan pada kartu tugas.
+Gerak bersifat responsif, bukan pertunjukan: ease-out eksponensial, durasi 160/240/360ms, daftar muncul bertahap sekali saja, dan semuanya mati bila pengguna mematikan animasi sistem. Interaksi terasa fisik lewat haptik yang dipetakan konsisten dan tekan-tahan pada baris tugas.
 
 **Key Characteristics:**
 - Dasar krem hangat (siang) / cokelat gelap (malam), tidak pernah abu netral.
@@ -265,7 +255,7 @@ Palet hangat bertumpu pada krem dan cokelat, dengan satu biru elektrik sebagai s
 
 ### Primary
 - **Biru Aksi Elektrik** (`primary-blue`; malam `primary-blue-dark`): tombol utama terisi, ikon/teks tab terpilih, tautan aksi di `SectionHeader`, tanggal hari ini di kalender, kursor field, nada awal countdown. Teks di atasnya memakai `on-primary-blue`.
-- **Biru Lembut** (`primary-soft-bg` / `primary-soft-fg`): indikator tab terpilih, avatar inisial, latar aksi geser "Buka di Moodle", pil "Baru", tanggal terpilih di kalender.
+- **Biru Lembut** (`primary-soft-bg` / `primary-soft-fg`): indikator tab terpilih, avatar inisial, pil "Baru", tanggal terpilih di kalender.
 
 ### Secondary (status — hanya di tempat yang bermakna)
 - **Amber Draft** (`draft-amber-fg` / `draft-amber-bg`): status `DRAFT` dan tenggat < 24 jam (WARNING). Draft tetap menyimpan pengingat deadline.
@@ -277,7 +267,7 @@ Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emera
 
 ### Neutral
 - **Krem Pagi** (`ground`; malam `ground-dark`): latar layar, jendela, dan splash (`@color/ground`) sehingga tidak ada kilatan putih saat start.
-- **Kertas Putih** (`surface-card`; malam `surface-card-dark`): kartu, bottom bar, sheet, field pencarian, pil filter tak terpilih.
+- **Kertas Putih** (`surface-card`; malam `surface-card-dark`): kartu, bottom bar, sheet, field pencarian.
 - **Pasir** (`surface-subtle`): skeleton, trek bar sisa waktu, latar ikon empty state, pil netral, chip MK tersemat.
 - **Garis Pasir** (`hairline`): dipetakan ke `outline` Material; hanya untuk outline komponen bawaan dan konten HTML (tabel), bukan tepi kartu.
 - **Cokelat Tinta** (`text-primary`) dan **Cokelat Abu** (`text-secondary`): teks utama dan metadata (kode MK, jam, sinkron).
@@ -305,20 +295,20 @@ Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaC
 ### Hierarchy
 - **Display** (800, 34/40sp, -0.8sp, tabular): digit countdown hidup di kartu Paling dekat dan detail tugas.
 - **Headline** (800, 26/32sp, -0.5sp): judul layar (`ScreenHeader`) dan "N tugas menunggumu". Headline-large (30/36sp) dan headline-small (700, 22/28sp, judul sheet pratinjau) tersedia.
-- **Title** (700, 17/23sp): judul kartu tugas, judul seksi. Title-large (20/26sp) untuk judul di kartu Paling dekat; title-small (15/20sp) untuk nama MK di chip MK tersemat.
+- **Title** (700, 17/23sp): judul seksi. Title-large (20/26sp) untuk judul di kartu Paling dekat; title-small (15/20sp) untuk judul baris tugas serta nama MK di kartu MK dan chip MK tersemat.
 - **Body** (500, 14/21sp): teks umum, "Tutup <hari, jam>", baris pratinjau. Body-large 16/24sp untuk sapaan dan field; body-small 13/18sp untuk metadata dan "Sinkron …".
-- **Label** (700, 13/16sp, +0.1sp): kode MK, pil filter. Label-large (800, 15/20sp) untuk teks tombol; label-small (800, 11/14sp, +0.3sp, tabular) khusus pil status.
+- **Label** (700, 13/16sp, +0.1sp): kode MK, jumlah tugas terkumpul. Label-large (800, 15/20sp) untuk teks tombol; label-small (800, 11/14sp, +0.3sp, tabular) khusus pil status.
 
 ### Named Rules
-**The Tabular Clock Rule.** Setiap angka yang berubah atau dibandingkan — jam cutoff WIB, countdown, "Minggu N dari 16", jumlah filter, nilai, label sinkron — memakai `fontFeatureSettings = TABULAR` agar digit tidak bergoyang.
+**The Tabular Clock Rule.** Setiap angka yang berubah atau dibandingkan — jam cutoff WIB, countdown, "Minggu N dari 16", jumlah tugas, nilai, label sinkron — memakai `fontFeatureSettings = TABULAR` agar digit tidak bergoyang.
 
 **The Sentence-Case Rule.** Semua label ditulis kalimat biasa; tidak ada teks huruf kapital berjarak lebar sebagai label pengantar.
 
 ## Layout
 
-Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip/filter bergulir horizontal dengan jarak 8dp (MK tersemat 10dp, lebar kartu 168dp).
+Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip bergulir horizontal dengan jarak 8dp (MK tersemat 10dp, lebar kartu 168dp).
 
-Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", MK tersemat, seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul, field pencarian pil, pil filter, daftar dengan pull-to-refresh. Snackbar muncul di bawah tengah dengan padding 12dp.
+Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", MK tersemat, seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul dengan jumlah yang belum beres, field pencarian pil, satu kartu per mata kuliah (tenggat terdekat dulu) dengan pull-to-refresh, lalu baris tugas kelas lain. Saat mencari, kartu diganti satu daftar hasil. Snackbar muncul di bawah tengah dengan padding 12dp.
 
 Target sentuh minimal 48dp (tombol ikon, header lipat, baris aksi); CTA utama minimal 52dp; baris toggle Pengaturan minimal 56dp.
 
@@ -329,7 +319,7 @@ Satu deklarasi elevasi: **bayangan lembut ber-offset berwarna hangat** pada mode
 ### Shadow Vocabulary
 - **Warm card** (`dropShadow radius 18dp, offset 0×6dp, color #5B3A1A, alpha 0.08`): kartu (`WarmCard`), kartu header detail tugas, kartu login.
 - **Warm bar** (sama, `strength 0.8` → alpha 0.064): bottom bar membulat.
-- **Warm control** (`strength 0.7` → alpha 0.056; pil filter tak terpilih `0.6` → 0.048): field pencarian, pil filter. Pil terpilih tidak berbayang (sudah terisi gelap).
+- **Warm control** (`strength 0.7` → alpha 0.056): field pencarian.
 
 ### Named Rules
 **The One Lift Rule.** Kedalaman hanya dari `warmShadow`. Jangan tumpuk bayangan, jangan tambah border 1dp sebagai pengganti, jangan pakai tonal elevation.
@@ -351,7 +341,6 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 - **Press:** `pressScale` 0.97 dengan pegas tanpa pantulan (StiffnessMediumLow) + ripple; dimatikan saat reduced motion.
 
 ### Chips
-- **Filter pill (Tugas):** tak terpilih = `surface-card` + bayangan hangat 0.6, teks `text-primary`; terpilih = terisi `text-primary` dengan teks `ground` (inversi, bukan biru). Warna beralih 160ms; angka jumlah tabular berganti dengan crossfade 160ms. Tinggi minimal 48dp, padding horizontal 16dp.
 - **Status pill:** label-small tabular, padding 4×10dp, satu sumber kebenaran `statusPillStyle`: Terkumpul (hijau) → Draft (amber) → Terlewat/kritis (merah, label countdown) → < 24 jam (amber, label countdown) → Baru (biru lembut) → netral (`surface-subtle`).
 
 ### Cards / Containers
@@ -359,8 +348,8 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 - **Background:** `surface-card`.
 - **Shadow Strategy:** Warm card (lihat Elevation & Depth).
 - **Border:** tidak ada.
-- **Internal Padding:** default 18dp horizontal × 16dp vertikal; compact 16×12dp (kartu tugas); MK tersemat 12×12dp.
-- **Isi kartu tugas:** baris `CourseTag` + pil status → judul title (maks 2 baris) → ikon jam 16dp + "hari, jam" tabular (merah/amber sesuai urgensi, abu bila terkumpul) + " · pertemuan".
+- **Internal Padding:** default 18dp horizontal × 16dp vertikal; compact 16×12dp; MK tersemat 12×12dp.
+- **Kartu mata kuliah (Tugas):** monogram 44dp, nama MK, tenggat terdekat berwarna urgensi + "N terlewat" merah, lalu satu batang 6dp per tugas (hijau terkumpul, merah terlewat, amber draft, `hairline` belum) dengan "N dari M terkumpul". Diketuk = membuka `TaskRow` di dalam kartu yang sama; tugas terkumpul dilipat di bawahnya. Kartu pertama terbuka saat layar pertama kali dimuat. Batang bukan satu-satunya pembawa arti: jumlahnya selalu ada sebagai teks.
 
 ### Inputs / Fields
 - **Search:** `TextField` pil 999dp, latar `surface-card`, tanpa garis indikator (transparan), bayangan hangat 0.7, ikon cari dan tombol hapus `text-secondary`, kursor `primary-blue`.
@@ -368,7 +357,7 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 
 ### Navigation
 - **Bottom bar:** 4 tab (Beranda, Tugas, Matkul, Lainnya), `surface-card`, sudut atas 28dp, bayangan hangat 0.8, tonal elevation 0. Tab terpilih: ikon **filled** + teks `primary-blue` di atas indikator `primary-soft-bg`; tak terpilih: ikon outlined `text-secondary`. Bar masuk geser vertikal 240ms EaseOut + fade, keluar 160ms.
-- **Transisi layar:** fade in 240ms EaseOut / fade out 160ms, tanpa slide. Kartu tugas → detail tugas memakai shared bounds `task-<cmid>` 360ms EaseOut (`SharedTransitionLayout`).
+- **Transisi layar:** fade in 240ms EaseOut / fade out 160ms, tanpa slide. Baris tugas → detail tugas memakai shared bounds `task-<cmid>` 360ms EaseOut (`SharedTransitionLayout`).
 - **Header:** `ScreenHeader` headline + subtitle tabular, tombol kembali/aksi 48dp.
 
 ### Countdown Paling Dekat (signature)
@@ -381,18 +370,18 @@ Kartu `NextUpCard` adalah satu-satunya elemen yang "hidup" (tersedia sebagai kom
 - **Aksesibilitas:** pembaca layar membaca kalimat ("<label relatif>, tutup <hari, jam>"), bukan detik yang terus berubah.
 - Pil Draft ikut tampil di kartu ini bila statusnya DRAFT. Bila tidak ada tugas, diganti `AllClearNote` (ikon cek hijau dalam kotak 14dp, nada tenang).
 
-### Gestur Kartu Tugas
-- **Geser kanan:** "Buka di Moodle" (latar `primary-soft-bg`, ikon OpenInNew), kartu kembali ke posisi.
-- **Geser kiri:** "Sembunyikan" (latar `surface-subtle`, ikon VisibilityOff) → snackbar "\"<judul>\" disembunyikan" dengan aksi "Urungkan".
-- **Tekan-tahan:** `TaskPreviewSheet` — bottom sheet 28dp, padding 22dp, baris Batas waktu / Sisa waktu (live) / Status / Berkas, lalu tombol primer + outlined 52dp.
-- **Aksesibilitas:** ketiga aksi juga tersedia sebagai custom accessibility action ("Buka di Moodle", "Sembunyikan tugas", "Pratinjau cepat").
+### Interaksi Baris Tugas
+- **Tanpa geser:** gestur geser dipakai untuk pindah tab.
+- **Tombol mata:** di tugas terlewat dan tugas yang sudah disembunyikan. Tugas tersembunyi diredupkan (0.45) dan turun ke akhir kelompoknya; snackbar "\"<judul>\" disembunyikan" dengan aksi "Urungkan".
+- **Tekan-tahan:** `TaskPreviewSheet` — bottom sheet 28dp, padding 22dp, baris Batas waktu / Sisa waktu (live) / Status / Berkas, lalu tombol primer + outlined 52dp. Di Tugas ada juga "Sembunyikan".
+- **Aksesibilitas:** "Buka di Moodle" dan "Pratinjau cepat" juga tersedia sebagai custom accessibility action.
 
 ### Haptik
 Dipusatkan di `Haptics`/`rememberHaptics`:
-- `confirm` — tombol utama kartu Paling dekat, aksi geser selesai, simpan/kirim tugas berhasil.
+- `confirm` — tombol utama kartu Paling dekat, sembunyikan atau tampilkan tugas, simpan/kirim tugas berhasil.
 - `reject` — simpan/kirim tugas gagal.
-- `threshold` — ambang geser kartu tercapai; level urgensi countdown berganti.
-- `tick` — ganti tab bottom bar, pull-to-refresh, ganti pil filter, buka/tutup seksi Terlewat.
+- `threshold` — level urgensi countdown berganti.
+- `tick` — ganti tab bottom bar, pull-to-refresh, buka/tutup kartu mata kuliah dan seksi Terlewat.
 - `longPress` — membuka pratinjau cepat.
 
 ### Gerak
@@ -406,7 +395,7 @@ Dipusatkan di `Haptics`/`rememberHaptics`:
 - **`AcademicMonthCalendar`:** baris Minggu-Sabtu dengan kolom "Ke" (nomor minggu kalender resmi), sel setinggi 48dp, angka dalam lingkaran 32dp. Hari ini terisi `primary-blue`; tanggal terpilih `primary-soft-bg` (libur: `danger-bg`).
 - **Titik 5dp di bawah angka (maks. 3 tugas):** `text-primary` = belum dikumpulkan, `submitted-green-fg` = terkumpul, `danger-fg` = terlewat atau libur nasional.
 - **Pegangan panel:** ketuk untuk melipat kalender jadi satu minggu; pilihannya diingat. Saat terlipat, panah berpindah per minggu.
-- **`TaskRow`:** baris tugas tanpa kartu di dalam panel: monogram MK 44dp, judul (maks. 2 baris) dan nama MK, lalu hari, jam WIB, dan pil di kanan. Pil hanya tampil untuk status, tugas baru, atau tenggat < 24 jam.
+- **`TaskRow`:** baris tugas tanpa kartu di dalam panel: monogram MK 44dp, judul (maks. 2 baris) dan nama MK, lalu hari, jam WIB, dan pil di kanan. Pil hanya tampil untuk status, tugas baru, atau tenggat < 24 jam. Di dalam kartu MK (`showCourse = false`) monogram dikosongkan dan nama MK diganti judul pertemuan.
 
 ### Logo & Ikon Aplikasi
 - **Tanda:** huruf P yang mangkuknya adalah **cincin hitung mundur terbuka** (stroke putih 9dp, ujung bulat; batang `M42,36 L42,74`, mangkuk busur r=13 dari (55,34) ke (55,60)) dengan **titik "sekarang"** amber `icon-now-amber` r=4.2 di pusat cincin (55,47).
@@ -425,7 +414,7 @@ Dipusatkan di `Haptics`/`rememberHaptics`:
 - **Do** render Draft dengan pil amber (pengingat tetap aktif) dan Terkumpul dengan pil hijau, lewat `statusPillStyle`.
 - **Do** beri `fontFeatureSettings = TABULAR` pada setiap angka jam, countdown, minggu, jumlah, dan nilai.
 - **Do** pakai `PolinemaMotion` (EaseOut, 160/240/360ms) dan hormati `LocalReducedMotion` di setiap animasi baru.
-- **Do** sediakan custom accessibility action untuk setiap gestur geser/tahan, dan target sentuh minimal 48dp.
+- **Do** sediakan custom accessibility action untuk setiap gestur tahan, dan target sentuh minimal 48dp.
 - **Do** panggil haptik lewat `rememberHaptics()` sesuai peta (confirm/reject/threshold/tick/longPress).
 
 ### Don't:

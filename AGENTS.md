@@ -22,7 +22,7 @@ polinema_lms/
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
-    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema; tahun ajaran setelah `LAST_OFFICIAL_DAY` dinonaktifkan sampai kalender resminya dimasukkan), TaskWeek (minggu tugas dari judul pertemuan/deadline), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
+    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema; tahun ajaran setelah `LAST_OFFICIAL_DAY` dinonaktifkan sampai kalender resminya dimasukkan), TaskWeek (minggu tugas dari judul pertemuan/deadline, untuk pencarian "minggu N"), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
     │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), LocalFileWiper
     │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, RequestPriority (verifikasi latar mengalah pada permintaan pengguna), SoftRedirect, DownloadPaths
     │   ├── scraper/                 # SiakadScraper, SiakadPresensiScraper (AJAX load_DataPresensiPerSemester per semester), SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
@@ -30,11 +30,11 @@ polinema_lms/
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
-    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
+    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
         ├── dashboard/               # DashboardScreen (kalender akademik sebulan penuh dengan titik tenggat per tanggal, bisa dilipat jadi satu minggu dan diingat; panel tugas untuk tanggal terpilih, Berikutnya, MK disematkan, Terlewat)
-        ├── tasks/                   # TasksScreen (filter status & minggu kuliah, search, verifikasi Moodle)
+        ├── tasks/                   # TasksScreen (satu kartu per mata kuliah dengan batang per tugas, pencarian termasuk "minggu 8", verifikasi Moodle), CourseTasks (pengelompokan & pencarian)
         ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)

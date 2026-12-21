@@ -88,7 +88,6 @@ import id.polinema.lms.feature.update.UpdatePromptDialog
 import id.polinema.lms.feature.update.UpdateScreen
 import id.polinema.lms.feature.update.UpdateViewModel
 import id.polinema.lms.feature.settings.SettingsViewModel
-import id.polinema.lms.feature.tasks.TaskFilterTab
 import id.polinema.lms.feature.tasks.TasksScreen
 import id.polinema.lms.feature.tasks.TasksViewModel
 
@@ -275,12 +274,7 @@ fun PolinemaNavHost(
                             "dashboard" -> DashboardScreen(
                                 viewModel = dashboardVm,
                                 onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
-                                onOpenTasksWithFilter = { filterKey ->
-                                    runCatching { TaskFilterTab.valueOf(filterKey) }.getOrNull()?.let {
-                                        tasksVm.selectTab(it)
-                                    }
-                                    goToTab(TAB_TASKS)
-                                },
+                                onOpenTasksWithFilter = { goToTab(TAB_TASKS) },
                                 onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
                                 onOpenProfile = { goToTab(TAB_MORE) },
                             )
