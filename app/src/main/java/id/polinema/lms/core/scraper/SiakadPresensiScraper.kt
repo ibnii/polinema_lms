@@ -8,6 +8,11 @@ import org.jsoup.nodes.Element
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 
 /** Satu baris tabel "Data Absensi Alpha, Ijin, dan Sakit Mahasiswa" SiAkad. */
@@ -72,33 +77,62 @@ class SiakadLoginRequiredException : Exception("Sesi SiAkad berakhir. Masukkan p
 class SiakadPresensiScraper(
     private val client: PolinemaHttpClient,
     private val baseUrl: String = SiakadScraper.SIAKAD_BASE_URL,
+    /** URL halaman presensi yang tersimpan dari pengambilan sebelumnya (hemat satu request `/beranda`). */
+    private val loadPageUrl: () -> String? = { null },
+    private val savePageUrl: (String?) -> Unit = {},
+    /** Berapa semester yang diambil bersamaan; dijaga kecil supaya SiAkad tidak terbebani. */
+    private val parallelism: Int = DEFAULT_PARALLELISM,
 ) {
+    @Volatile
     private var cachedPageUrl: String? = null
 
+    private fun forgetPageUrl() {
+        cachedPageUrl = null
+        savePageUrl(null)
+    }
+
     suspend fun fetchAll(): List<SemesterPresensi> {
-        val pageUrl = cachedPageUrl ?: resolvePresensiUrl().also { cachedPageUrl = it }
+        val pageUrl = cachedPageUrl
+            ?: loadPageUrl()?.takeIf { it.isSameSiakadOrigin() }?.also { cachedPageUrl = it }
+            ?: resolvePresensiUrl().also {
+                cachedPageUrl = it
+                savePageUrl(it)
+            }
         val pageRes = client.get(pageUrl, headers = mapOf("Referer" to "$baseUrl/beranda"))
         ensureLoggedIn(pageRes)
         val page = parsePresensiPage(pageRes.body, baseUrl)
         if (page.semesters.isEmpty()) {
-            cachedPageUrl = null
+            forgetPageUrl()
             throw IllegalStateException("Daftar semester presensi tidak ditemukan di SiAkad. Coba muat ulang.")
         }
-        val results = page.semesters.map { option ->
-            val res = client.postForm(
-                url = page.ajaxUrl,
-                fields = listOf(page.selectName to option.value),
-                headers = mapOf(
-                    "Referer" to pageRes.finalUrl,
-                    "Origin" to baseUrl,
-                    "X-Requested-With" to "XMLHttpRequest",
-                    "Accept" to "text/html, */*; q=0.01",
-                ),
-            )
-            ensureLoggedIn(res)
-            SemesterPresensi(option, parsePresensiTable(res.body))
+        // Endpoint AJAX dipanggil sekali per semester: jalankan bersamaan (dibatasi [parallelism]),
+        // urutan hasil tetap mengikuti dropdown sebelum diurutkan.
+        val permits = Semaphore(parallelism.coerceAtLeast(1))
+        val results = coroutineScope {
+            page.semesters.map { option ->
+                async { permits.withPermit { fetchSemester(page, pageRes, option) } }
+            }.awaitAll()
         }
         return sortNewestFirst(results)
+    }
+
+    private suspend fun fetchSemester(
+        page: PresensiPage,
+        pageRes: HttpResponseData,
+        option: PresensiSemesterOption,
+    ): SemesterPresensi {
+        val res = client.postForm(
+            url = page.ajaxUrl,
+            fields = listOf(page.selectName to option.value),
+            headers = mapOf(
+                "Referer" to pageRes.finalUrl,
+                "Origin" to baseUrl,
+                "X-Requested-With" to "XMLHttpRequest",
+                "Accept" to "text/html, */*; q=0.01",
+            ),
+        )
+        ensureLoggedIn(res)
+        return SemesterPresensi(option, parsePresensiTable(res.body))
     }
 
     private suspend fun resolvePresensiUrl(): String {
@@ -109,19 +143,29 @@ class SiakadPresensiScraper(
 
     private fun ensureLoggedIn(res: HttpResponseData) {
         if (isLoginPage(res)) {
-            cachedPageUrl = null
+            forgetPageUrl()
             throw SiakadLoginRequiredException()
         }
         if (!res.isSuccessful) {
+            // URL tersimpan bisa jadi sudah tidak berlaku: cari ulang dari beranda di percobaan berikutnya.
+            forgetPageUrl()
             throw IllegalStateException("SiAkad membalas HTTP ${res.code} saat memuat presensi.")
         }
     }
 
     fun reset() {
-        cachedPageUrl = null
+        forgetPageUrl()
+    }
+
+    /** URL tersimpan hanya dipakai bila masih di host SiAkad yang sama (cookie sesi tidak bocor). */
+    private fun String.isSameSiakadOrigin(): Boolean {
+        val saved = toHttpUrlOrNull() ?: return false
+        val base = baseUrl.toHttpUrlOrNull() ?: return false
+        return saved.scheme == base.scheme && saved.host == base.host && saved.port == base.port
     }
 
     companion object {
+        const val DEFAULT_PARALLELISM = 3
         private val WS = Regex("""\s+""")
         private val YEAR_PAIR = Regex("""(\d{4})\s*/\s*\d{4}""")
         private val AJAX_PATH = Regex("""["']([^"']*load_DataPresensiPerSemester[^"']*)["']""")

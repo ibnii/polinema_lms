@@ -40,7 +40,13 @@ class AppContainer(private val appContext: Context) {
 
     val siakadScraper: SiakadScraper by lazy { SiakadScraper(httpClient) }
     val spadaScraper: SpadaScraper by lazy { SpadaScraper(httpClient) }
-    val siakadPresensiScraper: SiakadPresensiScraper by lazy { SiakadPresensiScraper(httpClient) }
+    val siakadPresensiScraper: SiakadPresensiScraper by lazy {
+        SiakadPresensiScraper(
+            client = httpClient,
+            loadPageUrl = sessionStore::getPresensiPageUrl,
+            savePageUrl = sessionStore::setPresensiPageUrl,
+        )
+    }
 
     val sessionCoordinator: SessionCoordinator by lazy {
         SessionCoordinator(

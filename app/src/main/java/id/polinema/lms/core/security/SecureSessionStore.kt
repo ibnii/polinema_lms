@@ -47,6 +47,10 @@ interface SessionStore {
     fun getPresensiCache(): String?
     fun setPresensiCache(json: String?)
 
+    /** URL halaman presensi SiAkad yang sudah ditemukan, ikut terhapus saat [clear]/logout. */
+    fun getPresensiPageUrl(): String? = null
+    fun setPresensiPageUrl(url: String?) {}
+
     /**
      * NIM yang passwordnya sudah disimpan ke password manager lewat Credential Manager (bukan
      * passwordnya). Sengaja TIDAK ikut dihapus [clear]/logout, supaya dialog simpan tidak muncul lagi.
@@ -60,6 +64,7 @@ class InMemorySessionStore : SessionStore {
     private var reminderRules: List<ReminderRule> = ReminderRules.DEFAULT
     private var theme: ThemeMode = ThemeMode.LIGHT
     private var presensi: String? = null
+    private var presensiPageUrl: String? = null
 
     override fun save(creds: SessionCredentials) {
         this.creds = creds
@@ -70,9 +75,16 @@ class InMemorySessionStore : SessionStore {
     override fun clear() {
         creds = null
         presensi = null
+        presensiPageUrl = null
     }
 
     override fun getPresensiCache(): String? = presensi
+
+    override fun getPresensiPageUrl(): String? = presensiPageUrl
+
+    override fun setPresensiPageUrl(url: String?) {
+        presensiPageUrl = url
+    }
 
     private var credentialSavedNim: String? = null
 
@@ -163,9 +175,16 @@ class SecureSessionStore internal constructor(
     override fun clear() {
         write(KEY_CREDS, null)
         write(KEY_PRESENSI, null)
+        write(KEY_PRESENSI_PAGE_URL, null)
     }
 
     override fun getPresensiCache(): String? = read(KEY_PRESENSI)
+
+    override fun getPresensiPageUrl(): String? = read(KEY_PRESENSI_PAGE_URL)
+
+    override fun setPresensiPageUrl(url: String?) {
+        write(KEY_PRESENSI_PAGE_URL, url)
+    }
 
     override fun getCredentialSavedNim(): String? = read(KEY_CREDENTIAL_SAVED_NIM)
 
@@ -210,6 +229,7 @@ class SecureSessionStore internal constructor(
         internal const val KEY_REMINDER_RULES = "reminder_rules"
         internal const val KEY_THEME = "theme_mode"
         internal const val KEY_PRESENSI = "presensi_cache"
+        internal const val KEY_PRESENSI_PAGE_URL = "presensi_page_url"
         internal const val KEY_CREDENTIAL_SAVED_NIM = "credential_saved_nim"
         private val MIGRATED_KEYS = setOf(KEY_CREDS, KEY_REMINDER_HOURS, KEY_REMINDER_RULES, KEY_THEME)
 

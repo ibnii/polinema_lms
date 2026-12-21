@@ -4,8 +4,10 @@ import id.polinema.lms.core.network.HttpResponseData
 import id.polinema.lms.core.network.PersistentCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -96,6 +98,28 @@ class SiakadPresensiScraperTest {
         assertFalse(SiakadPresensiScraper.isLoginPage(ajax))
     }
 
+    /** Server tiruan SiAkad: balasan AJAX dipilih dari `idThnSem`, karena semester diambil paralel. */
+    private fun siakadDispatcher(localPage: String, ajaxBySemester: Map<String, String>) = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse = when {
+            request.method == "POST" -> {
+                val semester = request.body.clone().readUtf8().substringAfter("idThnSem=")
+                ajaxBySemester[semester]?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(404)
+            }
+            else -> MockResponse().setBody(localPage)
+        }
+    }
+
+    private fun localScraper(
+        base: String,
+        loadPageUrl: () -> String? = { null },
+        savePageUrl: (String?) -> Unit = {},
+    ) = SiakadPresensiScraper(
+        PolinemaHttpClient(cookieJar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))),
+        base,
+        loadPageUrl = loadPageUrl,
+        savePageUrl = savePageUrl,
+    )
+
     @Test
     fun fetchAllPostsAjaxForEverySemesterNewestFirst() = runTest {
         val server = MockWebServer()
@@ -103,29 +127,88 @@ class SiakadPresensiScraperTest {
         try {
             val base = server.url("/").toString().trimEnd('/')
             val localPage = page.replace("https://siakad.polinema.ac.id", base)
-            server.enqueue(MockResponse().setBody(localPage)) // /beranda
-            server.enqueue(MockResponse().setBody(localPage)) // GET presensi
-            server.enqueue(MockResponse().setBody(emptyTable)) // 20251
-            server.enqueue(MockResponse().setBody(table)) // 20252
-            server.enqueue(MockResponse().setBody(emptyTable)) // 20261
-            val scraper = SiakadPresensiScraper(
-                PolinemaHttpClient(cookieJar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))),
-                base,
+            server.dispatcher = siakadDispatcher(
+                localPage,
+                mapOf("20251" to emptyTable, "20252" to table, "20261" to emptyTable),
             )
+            var saved: String? = null
+            val scraper = localScraper(base, savePageUrl = { saved = it })
 
             val result = scraper.fetchAll()
 
             assertEquals(listOf("2026/2027 Ganjil", "2025/2026 Genap", "2025/2026 Ganjil"), result.map { it.semester.label })
             assertEquals("Desain Antarmuka", result[1].report.records.single().courseName)
             assertTrue(result[0].report.records.isEmpty())
-            server.takeRequest() // beranda
+            assertEquals("/beranda", server.takeRequest().path)
             assertEquals("/mahasiswa/presensi/index/gm/akademik", server.takeRequest().path)
-            val ajax = server.takeRequest()
-            assertEquals("POST", ajax.method)
-            assertEquals("/mahasiswa/presensi/load_DataPresensiPerSemester/", ajax.path)
-            assertEquals("idThnSem=20251", ajax.body.readUtf8())
-            assertEquals("XMLHttpRequest", ajax.getHeader("X-Requested-With"))
-            assertEquals("idThnSem=20252", server.takeRequest().body.readUtf8())
+            val ajax = (1..3).map { server.takeRequest() }
+            assertTrue(ajax.all { it.method == "POST" && it.path == "/mahasiswa/presensi/load_DataPresensiPerSemester/" })
+            assertTrue(ajax.all { it.getHeader("X-Requested-With") == "XMLHttpRequest" })
+            assertEquals(
+                setOf("idThnSem=20251", "idThnSem=20252", "idThnSem=20261"),
+                ajax.map { it.body.readUtf8() }.toSet(),
+            )
+            assertEquals("$base/mahasiswa/presensi/index/gm/akademik", saved)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun storedPageUrlSkipsBeranda() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            val localPage = page.replace("https://siakad.polinema.ac.id", base)
+            server.dispatcher = siakadDispatcher(
+                localPage,
+                mapOf("20251" to emptyTable, "20252" to table, "20261" to emptyTable),
+            )
+            val scraper = localScraper(base, loadPageUrl = { "$base/mahasiswa/presensi/index/gm/akademik" })
+
+            val result = scraper.fetchAll()
+
+            assertEquals(3, result.size)
+            assertEquals("/mahasiswa/presensi/index/gm/akademik", server.takeRequest().path)
+            assertEquals(4, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun storedPageUrlOnOtherHostIsIgnored() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            val localPage = page.replace("https://siakad.polinema.ac.id", base)
+            server.dispatcher = siakadDispatcher(localPage, mapOf("20251" to emptyTable, "20252" to table, "20261" to emptyTable))
+            val scraper = localScraper(base, loadPageUrl = { "https://evil.example/mahasiswa/presensi" })
+
+            scraper.fetchAll()
+
+            assertEquals("/beranda", server.takeRequest().path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun failedPageForgetsStoredUrl() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            server.enqueue(MockResponse().setResponseCode(404))
+            var saved: String? = "$base/lama"
+            val scraper = localScraper(base, loadPageUrl = { saved }, savePageUrl = { saved = it })
+
+            runCatching { scraper.fetchAll() }
+
+            assertEquals("/lama", server.takeRequest().path)
+            assertEquals(null, saved)
         } finally {
             server.shutdown()
         }

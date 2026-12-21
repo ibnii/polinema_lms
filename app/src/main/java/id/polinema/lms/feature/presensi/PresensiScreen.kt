@@ -174,7 +174,9 @@ fun PresensiScreen(
                         )
                     }
                     item(key = "per-semester") { SemesterTableCard(semesters) }
-                    val details = semesters.flatMap { entry -> entry.report.records.map { entry.semester.label to it } }
+                    val details = semesters.flatMapIndexed { index, entry ->
+                        entry.report.records.map { semesterName(index, semesters.size) to it }
+                    }
                     if (details.isNotEmpty()) {
                         item(key = "detail-title") {
                             Text(
@@ -222,6 +224,9 @@ private fun SummaryCard(caption: String, totalAis: String, alpha: String, ijin: 
     }
 }
 
+/** Daftar presensi selalu urut terbaru dulu, jadi entri terakhir (tahun ajaran tertua) = Semester 1. */
+private fun semesterName(index: Int, total: Int): String = "Semester ${total - index}"
+
 @Composable
 private fun SemesterTableCard(semesters: List<SemesterPresensi>) {
     val colors = PolinemaTheme.colors
@@ -235,12 +240,12 @@ private fun SemesterTableCard(semesters: List<SemesterPresensi>) {
                 Text(h, style = header, color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
-        semesters.forEach { entry ->
+        semesters.forEachIndexed { index, entry ->
             val r = entry.report
             HorizontalDivider(color = colors.hairline)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(2.2f)) {
-                    Text(entry.semester.label, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR), color = colors.textPrimary)
+                    Text(semesterName(index, semesters.size), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR), color = colors.textPrimary)
                     Text(semesterNote(r), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
                 TableValue(r.totalAlpha, colors.dangerFg, Modifier.weight(1f))

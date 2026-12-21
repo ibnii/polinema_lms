@@ -52,14 +52,8 @@ class LoginViewModel(
         viewModelScope.launch {
             when (val res = container.sessionCoordinator.login(current.nim, current.password)) {
                 is SiakadAuthResult.Success -> {
-                    runCatching {
-                        val summary = container.taskSyncEngine.syncTasks(verifyLimit = 10)
-                        val tasks = container.database.taskDao().getAllOnce()
-                        container.deadlineScheduler.rescheduleAll(
-                            tasks = tasks,
-                            offsetsMinutes = container.sessionStore.getReminderOffsetsMinutes(),
-                        )
-                    }
+                    // Sinkron tugas & penjadwalan pengingat tidak ditunggu di sini: Beranda langsung
+                    // menyinkronkan saat dibuka (sinkron terakhir masih kosong/basi) dengan indikatornya sendiri.
                     _state.value = _state.value.copy(
                         password = "",
                         isLoading = false,

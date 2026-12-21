@@ -12,7 +12,6 @@ import id.polinema.lms.core.scraper.TaskTreeResult
 import id.polinema.lms.core.security.SessionCredentials
 import id.polinema.lms.core.security.SessionStore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -45,10 +44,10 @@ class SessionCoordinator(
         val result = scraper.authenticate(nim, password)
         if (result !is SiakadAuthResult.Success) return result
 
-        // Simpan cookie SiAkad dan ambil presensi sekarang, sebelum handshake SPADA membersihkan
-        // cookie domain-wide `.polinema.ac.id`. Gagal di sini tidak membatalkan login.
+        // Simpan cookie SiAkad sebelum handshake SPADA membersihkan cookie domain-wide
+        // `.polinema.ac.id`. Presensi tidak diambil di sini (memperlambat login); layar Presensi
+        // mengambilnya sendiri dengan cookie tersimpan ini saat dibuka.
         val siakadCookie = cookieJar.exportHeaderForHost(SIAKAD_HOST)
-        prefetchPresensi()
 
         return try {
             val established = spadaScraper.establishSpadaAndMoodleSession(result.profile)
@@ -234,20 +233,6 @@ class SessionCoordinator(
         return result
     }
 
-    private suspend fun prefetchPresensi() {
-        if (presensiScraper == null) return
-        try {
-            withTimeoutOrNull(PRESENSI_PREFETCH_TIMEOUT_MS) {
-                val snapshot = PresensiSnapshot(System.currentTimeMillis(), presensiScraper.fetchAll())
-                sessionStore.setPresensiCache(snapshot.encode())
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Presensi bisa diambil lagi dari layarnya; login tetap lanjut.
-        }
-    }
-
     fun logout() {
         cookieJar.clear()
         sessionStore.clear()
@@ -265,7 +250,6 @@ class SessionCoordinator(
 
     companion object {
         private const val SIAKAD_HOST = "siakad.polinema.ac.id"
-        private const val PRESENSI_PREFETCH_TIMEOUT_MS = 15_000L
 
         /** Nama cadangan SiAkad ("MAHASISWA <NIM>") atau kosong: belum ada nama asli. */
         fun isFallbackName(user: UserProfile): Boolean =
