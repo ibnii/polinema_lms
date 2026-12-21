@@ -33,9 +33,9 @@ polinema_lms/
     │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
-        ├── dashboard/               # DashboardScreen (kalender akademik sebulan penuh dengan titik tenggat per tanggal, bisa dilipat jadi satu minggu dan diingat; panel tugas untuk tanggal terpilih, Berikutnya, MK disematkan, Terlewat)
+        ├── dashboard/               # DashboardScreen (kalender akademik sebulan penuh dengan titik tenggat per tanggal, bisa dilipat jadi satu minggu dan diingat; panel tugas untuk tanggal terpilih, Berikutnya, Terlewat)
         ├── tasks/                   # TasksScreen (satu kartu per mata kuliah dengan batang per tugas, pencarian termasuk "minggu 8", verifikasi Moodle), CourseTasks (pengelompokan & pencarian)
-        ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
+        ├── courses/                 # CoursesScreen (petak warna dua kolom, CourseTiles: satu baris keadaan tugas per MK) & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)
         ├── chat/                    # ChatListScreen & ChatThreadScreen
@@ -60,7 +60,7 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
 5. **Exact alarm opsional:** Pakai `SCHEDULE_EXACT_ALARM` (diberikan pengguna), jangan `USE_EXACT_ALARM`. WorkManager tetap jadi cadangan; dedupe lewat `notification_logs`.
 6. **Online Text lossless:** Bila teks tidak diubah, kirim `ParsedEditForm.rawOnlineTextHtml` apa adanya, jangan HTML hasil sanitasi.
 7. **Git Safety:** Dilarang keras menjalankan `git add`, `git commit`, atau `git push` otomatis tanpa perintah eksplisit pengguna.
-8. **Dunia visual "Aplikasi Hangat" (`DESIGN.md`):** dasar krem `#FBF7F2`/`#16120E`, kartu 24dp tanpa garis tepi dengan `warmShadow`, biru `#3D5AFE` hanya untuk elemen yang bisa ditekan, warna MK hanya di titik/monogram, font Nunito (`res/font/nunito.ttf`, OFL). Hormati `LocalReducedMotion` untuk setiap animasi baru, pakai `rememberHaptics()` untuk umpan balik, dan jangan tambah label kicker di atas judul.
+8. **Dunia visual "Aplikasi Hangat" (`DESIGN.md`):** dasar krem `#FBF7F2`/`#16120E`, kartu 24dp tanpa garis tepi dengan `warmShadow`, biru `#3D5AFE` hanya untuk elemen yang bisa ditekan, warna MK hanya di titik/monogram dan petak Matkul, font Nunito (`res/font/nunito.ttf`, OFL). Hormati `LocalReducedMotion` untuk setiap animasi baru, pakai `rememberHaptics()` untuk umpan balik, dan jangan tambah label kicker di atas judul.
 9. **Pengerasan keamanan:**
    - ID Moodle (cmid/courseId) wajib numerik (`MoodleUrlSecurity.requireMoodleId`). Deep link `polinema://assign/<cmid>` bisa dipicu dari web mana pun.
    - Unduhan masuk ke `cache/downloads/<hash-url>/<nama>` (`DownloadPaths`), maksimal 200 MB, ditulis lewat `.part`.

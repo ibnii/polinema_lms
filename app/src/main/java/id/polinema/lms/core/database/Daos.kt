@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CourseDao {
-    @Query("SELECT * FROM courses ORDER BY isPinned DESC, title ASC")
+    @Query("SELECT * FROM courses ORDER BY title ASC")
     fun observeCourses(): Flow<List<CourseEntity>>
 
     @Query("SELECT * FROM courses")
@@ -19,9 +19,6 @@ interface CourseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCourses(courses: List<CourseEntity>)
-
-    @Query("UPDATE courses SET isPinned = :pinned WHERE id = :courseId")
-    suspend fun setPinned(courseId: String, pinned: Boolean)
 
     @Query("DELETE FROM courses")
     suspend fun clearAll()

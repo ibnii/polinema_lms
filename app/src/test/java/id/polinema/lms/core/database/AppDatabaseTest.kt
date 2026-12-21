@@ -68,13 +68,14 @@ class AppDatabaseTest {
     }
 
     @Test
-    fun togglesCoursePinAndTracksSentNotificationKeys() = runTest {
+    fun ordersCoursesByTitleAndTracksSentNotificationKeys() = runTest {
         db.courseDao().upsertCourses(
-            listOf(CourseEntity("10", "Mobile", "Mobile", "TI 2G", "blue", isPinned = false, updatedAt = 1L)),
+            listOf(
+                CourseEntity("10", "Mobile", "Mobile", "TI 2G", "blue", updatedAt = 1L, isPinned = true),
+                CourseEntity("11", "Basis Data", "Basis Data", "TI 2G", "blue", updatedAt = 1L),
+            ),
         )
-        db.courseDao().setPinned("10", true)
-        val courses = db.courseDao().observeCourses().first()
-        assertTrue(courses.single().isPinned)
+        assertEquals(listOf("Basis Data", "Mobile"), db.courseDao().observeCourses().first().map { it.title })
 
         assertFalse(db.notificationLogDao().hasSent("new_101"))
         db.notificationLogDao().markSent(NotificationLogEntity("new_101", "101", "NEW_TASK", 100L))

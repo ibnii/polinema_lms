@@ -81,6 +81,7 @@ import id.polinema.lms.core.ui.components.EmptyState
 import id.polinema.lms.core.ui.components.ScreenHeader
 import id.polinema.lms.core.ui.components.SectionHeader
 import id.polinema.lms.core.ui.components.SkeletonCard
+import id.polinema.lms.core.ui.components.SyncErrorCard
 import id.polinema.lms.core.ui.components.TaskPreviewSheet
 import id.polinema.lms.core.ui.components.TaskRow
 import id.polinema.lms.core.ui.components.WarmCard
@@ -472,24 +473,6 @@ private fun Chevron(open: Boolean, modifier: Modifier = Modifier) {
         tint = PolinemaTheme.colors.textSecondary,
         modifier = modifier.rotate(rotation),
     )
-}
-
-@Composable
-private fun SyncErrorCard(message: String, onRetry: () -> Unit) {
-    val colors = PolinemaTheme.colors
-    WarmCard(modifier = Modifier.fillMaxWidth(), color = colors.dangerBg, contentPadding = Dp4(16.dp, 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.dangerFg,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-            )
-            TextButton(onClick = onRetry, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Text("Coba lagi", style = MaterialTheme.typography.labelLarge, color = colors.dangerFg)
-            }
-        }
-    }
 }
 
 @Composable

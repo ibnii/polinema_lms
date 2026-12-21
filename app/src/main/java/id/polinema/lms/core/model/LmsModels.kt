@@ -43,7 +43,6 @@ data class CourseSummary(
     val classCode: String?,
     val url: String,
     val colorToken: String,
-    val isPinned: Boolean = false,
 )
 
 @Serializable

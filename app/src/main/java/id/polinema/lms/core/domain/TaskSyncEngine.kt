@@ -94,7 +94,6 @@ class TaskSyncEngine(
             return // daftar matkul lama tetap dipakai
         }
         if (courses.isNotEmpty()) {
-            val pinnedIds = courseDao.getAllOnce().filter { it.isPinned }.map { it.id }.toSet()
             courseDao.upsertCourses(
                 courses.map { c ->
                     CourseEntity(
@@ -103,7 +102,6 @@ class TaskSyncEngine(
                         rawTitle = c.rawTitle,
                         classCode = c.classCode,
                         colorToken = c.colorToken,
-                        isPinned = pinnedIds.contains(c.id),
                         updatedAt = nowMs,
                     )
                 },

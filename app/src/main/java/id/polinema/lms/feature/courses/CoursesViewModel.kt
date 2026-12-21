@@ -7,9 +7,12 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
-import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.MeetingEntity
 import id.polinema.lms.core.database.PageCache
+import id.polinema.lms.core.domain.DateUtils
+import id.polinema.lms.core.domain.HiddenTasks
+import id.polinema.lms.core.domain.TaskSyncEngine
+import id.polinema.lms.core.model.ActivityType
 import id.polinema.lms.core.model.CourseActivity
 import id.polinema.lms.core.model.CourseMeeting
 import id.polinema.lms.core.model.FolderModuleData
@@ -19,11 +22,15 @@ import id.polinema.lms.core.viewer.ViewerTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,6 +59,14 @@ object CourseMeetingMapper {
     }
 }
 
+data class CoursesUiState(
+    val tiles: List<CourseTile> = emptyList(),
+    val lastSyncLabel: String = "",
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val hasLoaded: Boolean = false,
+)
+
 data class CourseDetailUiState(
     val courseId: String? = null,
     val courseTitle: String = "Mata Kuliah",
@@ -65,6 +80,14 @@ data class CourseDetailUiState(
     val statusMessage: String? = null,
     val viewerTarget: ViewerTarget? = null,
 ) {
+    /** Disaring sebelum masuk daftar, supaya pertemuan tanpa tugas tidak menyisakan jarak kosong. */
+    val visibleMeetings: List<CourseMeeting>
+        get() = if (tasksOnly) meetings.filter { m -> m.activities.any { it.type == ActivityType.ASSIGN } } else meetings
+
+    /** Filter "Tugas saja" aktif, tetapi tidak satu pun pertemuan berisi tugas. */
+    val showNoTasks: Boolean
+        get() = meetings.isNotEmpty() && visibleMeetings.isEmpty()
+
     /** Pertemuan terakhir dibuka saat isi pertama kali tampil; setelah itu pilihan pengguna dipertahankan. */
     fun withMeetings(title: String, items: List<CourseMeeting>): CourseDetailUiState = copy(
         courseTitle = title,
@@ -76,36 +99,62 @@ data class CourseDetailUiState(
 class CoursesViewModel(
     private val container: AppContainer,
 ) : ViewModel() {
-    val courses: StateFlow<List<CourseEntity>> = container.database.courseDao()
-        .observeCourses()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val refreshing = MutableStateFlow(false)
+    private val listError = MutableStateFlow<String?>(null)
+
+    /** Tiap menit, agar "Tugas besok" berganti jadi "Tugas hari ini" tanpa menunggu sinkron. */
+    private val minuteTicks = flow {
+        while (true) {
+            emit(Unit)
+            delay(60_000L)
+        }
+    }
+
+    val listState: StateFlow<CoursesUiState> = combine(
+        container.database.courseDao().observeCourses(),
+        container.database.taskDao().observeTasks(),
+        combine(
+            container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
+            container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
+            minuteTicks,
+        ) { hidden, lastSync, _ -> HiddenTasks.parse(hidden) to lastSync?.toLongOrNull() },
+        refreshing,
+        listError,
+    ) { courses, tasks, (hidden, lastSyncMs), isSyncing, err ->
+        val now = System.currentTimeMillis()
+        CoursesUiState(
+            tiles = CourseTileBuilder.build(courses, tasks, hidden, now),
+            lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs, now)
+                .let { if (lastSyncMs == null) it else "Sinkron ${it.lowercase()}" },
+            isRefreshing = isSyncing,
+            errorMessage = err,
+            hasLoaded = true,
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CoursesUiState())
 
     private val _detailState = MutableStateFlow(CourseDetailUiState())
     val detailState: StateFlow<CourseDetailUiState> = _detailState.asStateFlow()
 
-    private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
     private val json = Json { ignoreUnknownKeys = true }
 
     fun refreshCourses() {
-        if (_isRefreshing.value) return
-        _isRefreshing.value = true
+        if (refreshing.value) return
+        refreshing.value = true
+        listError.value = null
         viewModelScope.launch {
-            runCatching {
+            try {
                 container.taskSyncEngine.syncTasks(
                     verifyLimit = 6,
                     forceVerify = true,
-                    onTasksReady = { _isRefreshing.value = false },
+                    onTasksReady = { refreshing.value = false },
                 )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                listError.value = err.message ?: "Gagal menyegarkan mata kuliah."
+            } finally {
+                refreshing.value = false
             }
-            _isRefreshing.value = false
-        }
-    }
-
-    fun togglePin(courseId: String, currentlyPinned: Boolean) {
-        viewModelScope.launch {
-            container.database.courseDao().setPinned(courseId, !currentlyPinned)
         }
     }
 

@@ -12,7 +12,8 @@ data class CourseEntity(
     val rawTitle: String,
     val classCode: String?,
     val colorToken: String,
-    val isPinned: Boolean,
+    /** Sisa fitur sematan yang sudah dihapus; kolomnya dibiarkan supaya skema tidak perlu migrasi. */
+    val isPinned: Boolean = false,
     val updatedAt: Long,
 )
 

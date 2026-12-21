@@ -275,7 +275,6 @@ fun PolinemaNavHost(
                                 viewModel = dashboardVm,
                                 onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
                                 onOpenTasksWithFilter = { goToTab(TAB_TASKS) },
-                                onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
                                 onOpenProfile = { goToTab(TAB_MORE) },
                             )
                             "tasks" -> TasksScreen(

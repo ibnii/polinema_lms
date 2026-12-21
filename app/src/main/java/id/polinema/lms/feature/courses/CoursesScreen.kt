@@ -1,24 +1,25 @@
 package id.polinema.lms.feature.courses
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -26,26 +27,33 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.polinema.lms.core.database.CourseEntity
-import id.polinema.lms.core.ui.components.CourseMonogram
-import id.polinema.lms.core.ui.components.Dp4
+import id.polinema.lms.core.domain.CourseFilter
+import id.polinema.lms.core.ui.components.CardShape
 import id.polinema.lms.core.ui.components.EmptyState
 import id.polinema.lms.core.ui.components.ScreenHeader
-import id.polinema.lms.core.ui.components.SectionHeader
 import id.polinema.lms.core.ui.components.SkeletonCard
-import id.polinema.lms.core.ui.components.StatusBadgeRaw
-import id.polinema.lms.core.ui.components.WarmCard
-import id.polinema.lms.core.ui.components.rememberHaptics
+import id.polinema.lms.core.ui.components.SyncErrorCard
+import id.polinema.lms.core.ui.components.pressScale
 import id.polinema.lms.core.ui.components.staggeredEntrance
 import id.polinema.lms.core.ui.theme.PolinemaTheme
+import id.polinema.lms.core.ui.theme.TABULAR
+import id.polinema.lms.core.ui.theme.courseColorFor
+
+/** Lebar minimal satu petak; ponsel selalu dua kolom, layar lebar menambah kolom. */
+private const val MIN_TILE_WIDTH_DP = 180
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,51 +61,68 @@ fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (String) -> Unit,
 ) {
-    val courses by viewModel.courses.collectAsState()
-    val refreshing by viewModel.isRefreshing.collectAsState()
+    val state by viewModel.listState.collectAsState()
     val colors = PolinemaTheme.colors
-    val pinned = courses.filter { it.isPinned }
-    val others = courses.filterNot { it.isPinned }
+    val columns = (LocalConfiguration.current.screenWidthDp / MIN_TILE_WIDTH_DP).coerceIn(2, 5)
 
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         ScreenHeader(
             title = "Mata kuliah",
-            subtitle = if (courses.isEmpty()) "Semester aktif" else "${courses.size} mata kuliah semester ini",
+            subtitle = if (state.tiles.isEmpty()) null else "${state.tiles.size} mata kuliah · ${state.lastSyncLabel}",
         ) {
             IconButton(onClick = viewModel::refreshCourses, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Segarkan mata kuliah", tint = colors.textSecondary)
             }
         }
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refreshCourses, modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = viewModel::refreshCourses,
+            modifier = Modifier.fillMaxSize(),
+        ) {
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (courses.isEmpty()) {
-                    if (refreshing) {
-                        items(4) { SkeletonCard(lines = 2) }
-                    } else {
-                        item {
-                            EmptyState(
-                                icon = Icons.AutoMirrored.Outlined.MenuBook,
-                                title = "Belum ada mata kuliah",
-                                body = "Tarik ke bawah untuk memuat daftar mata kuliah dari SPADA.",
-                                actionLabel = "Muat sekarang",
-                                onAction = viewModel::refreshCourses,
-                            )
+                state.errorMessage?.let { msg ->
+                    item(key = "error") { SyncErrorCard(msg, onRetry = viewModel::refreshCourses) }
+                }
+                when {
+                    state.tiles.isNotEmpty() -> {
+                        val rows = state.tiles.chunked(columns)
+                        itemsIndexed(rows, key = { _, row -> row.first().course.id }) { i, row ->
+                            // Petak dalam satu baris sama tinggi walau panjang namanya berbeda.
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .staggeredEntrance(i, row.first().course.id),
+                            ) {
+                                row.forEach { tile ->
+                                    CourseTileCard(
+                                        tile = tile,
+                                        onClick = { onOpenCourse(tile.course.id) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
                         }
                     }
-                } else {
-                    if (pinned.isNotEmpty()) {
-                        item(key = "pinnedHeader") { SectionHeader("Disematkan") }
-                        itemsIndexed(pinned, key = { _, c -> "p_${c.id}" }) { i, c ->
-                            CourseRow(c, viewModel, onOpenCourse, Modifier.animateItem().staggeredEntrance(i, c.id))
-                        }
-                        item(key = "allHeader") { SectionHeader("Semua mata kuliah") }
+
+                    !state.hasLoaded || state.isRefreshing -> repeat(4) { i ->
+                        item(key = "sk_$i") { SkeletonCard(lines = 2) }
                     }
-                    itemsIndexed(others, key = { _, c -> c.id }) { i, c ->
-                        CourseRow(c, viewModel, onOpenCourse, Modifier.animateItem().staggeredEntrance(i + pinned.size, c.id))
+
+                    state.errorMessage == null -> item(key = "empty") {
+                        EmptyState(
+                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            title = "Belum ada mata kuliah",
+                            body = "Tarik ke bawah untuk memuat daftar mata kuliah dari SPADA.",
+                            actionLabel = "Muat sekarang",
+                            onAction = viewModel::refreshCourses,
+                        )
                     }
                 }
             }
@@ -105,52 +130,44 @@ fun CoursesScreen(
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.items(count: Int, content: @Composable () -> Unit) {
-    repeat(count) { i -> item(key = "sk_$i") { content() } }
-}
-
+/** Petak berwarna identitas MK. Satu-satunya tempat warna MK mengisi satu permukaan penuh. */
 @Composable
-private fun CourseRow(
-    course: CourseEntity,
-    viewModel: CoursesViewModel,
-    onOpenCourse: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun CourseTileCard(tile: CourseTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = PolinemaTheme.colors
-    val haptics = rememberHaptics()
-    val pinScale by animateFloatAsState(if (course.isPinned) 1f else 0.9f, spring(dampingRatio = 0.5f), label = "pin")
-    WarmCard(modifier = modifier, onClick = { onOpenCourse(course.id) }, contentPadding = Dp4(14.dp, 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CourseMonogram(course.rawTitle.ifBlank { course.title })
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    course.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!course.classCode.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    StatusBadgeRaw(text = "Kelas ${course.classCode}", bg = colors.surfaceSubtle, fg = colors.textSecondary)
-                }
-            }
-            IconButton(
-                onClick = {
-                    haptics.tick()
-                    viewModel.togglePin(course.id, course.isPinned)
-                },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(Modifier.graphicsLayer { scaleX = pinScale; scaleY = pinScale }) {
-                    Icon(
-                        imageVector = if (course.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (course.isPinned) "Lepas sematan" else "Sematkan mata kuliah",
-                        tint = if (course.isPinned) colors.primaryBlue else colors.textSecondary,
-                    )
-                }
-            }
-        }
+    val rawTitle = tile.course.rawTitle.ifBlank { tile.course.title }
+    val cc = courseColorFor(CourseFilter.courseColorToken(CourseFilter.cleanCourseName(rawTitle)), colors.isDark)
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .pressScale(interaction)
+            .clip(CardShape)
+            .background(cc.soft)
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
+            .heightIn(min = 116.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            CourseFilter.shortCourseCode(rawTitle).take(4),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = cc.accent,
+            maxLines = 1,
+        )
+        Text(
+            tile.course.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
+        Text(
+            tile.taskHint,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFeatureSettings = TABULAR,
+                fontWeight = if (tile.isUrgent) FontWeight.ExtraBold else FontWeight.Medium,
+            ),
+            color = colors.textPrimary.copy(alpha = if (tile.isUrgent) 1f else 0.8f),
+        )
     }
 }

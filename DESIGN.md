@@ -237,7 +237,7 @@ components:
 
 PolinemaLMS terasa seperti aplikasi konsumen yang ramah, bukan portal kampus. Dasarnya krem hangat, kartu putih membulat besar yang melayang dengan bayangan cokelat lembut, dan tipografi Nunito yang bulat dan tebal. Setiap layar punya satu hal yang dipegang besar — di Beranda itu **kalender akademik** dengan titik tenggat — sementara sisanya duduk tenang dalam kartu "satu ide per kartu". Dunia ini menolak daftar kartu bergaris seragam (ledger lama) dan dasbor angka KPI.
 
-Warna bekerja hemat dan bermakna. Biru aksi hanya menempel pada yang bisa ditekan; amber, hijau, dan merah hanya muncul ketika membawa status (Draft, Terkumpul, Terlewat/kritis); warna identitas mata kuliah dikecilkan menjadi titik dan monogram. Kepadatan sedang: jarak antar kartu 12dp, padding kartu 16–18dp, target sentuh minimal 48dp.
+Warna bekerja hemat dan bermakna. Biru aksi hanya menempel pada yang bisa ditekan; amber, hijau, dan merah hanya muncul ketika membawa status (Draft, Terkumpul, Terlewat/kritis); warna identitas mata kuliah dikecilkan menjadi titik dan monogram, kecuali di halaman Matkul yang memakainya sebagai isi petak. Kepadatan sedang: jarak antar kartu 12dp, padding kartu 16–18dp, target sentuh minimal 48dp.
 
 Gerak bersifat responsif, bukan pertunjukan: ease-out eksponensial, durasi 160/240/360ms, daftar muncul bertahap sekali saja, dan semuanya mati bila pengguna mematikan animasi sistem. Interaksi terasa fisik lewat haptik yang dipetakan konsisten dan tekan-tahan pada baris tugas.
 
@@ -263,12 +263,12 @@ Palet hangat bertumpu pada krem dan cokelat, dengan satu biru elektrik sebagai s
 - **Merah Bahaya** (`danger-fg` / `danger-bg`): terlewat, tenggat < 3 jam (CRITICAL), banner galat, tombol "Keluar dari Akun".
 
 ### Tertiary (identitas mata kuliah)
-Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emerald`, `course-teal`, `course-amber`, `course-rose`, `course-coral`; token warisan `slate` dipetakan ke koral) masing-masing punya pasangan `soft` (siang mis. `#E3EDFF` untuk biru, malam mis. `#1F2C45`) dan varian malam yang lebih terang (mis. biru `#8FB4FF`). Dipakai **hanya** sebagai titik 8dp di `CourseTag` dan sebagai teks + latar lembut di `CourseMonogram`.
+Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emerald`, `course-teal`, `course-amber`, `course-rose`, `course-coral`; token warisan `slate` dipetakan ke koral) masing-masing punya pasangan `soft` (siang mis. `#E3EDFF` untuk biru, malam mis. `#1F2C45`) dan varian malam yang lebih terang (mis. biru `#8FB4FF`). Dipakai **hanya** sebagai titik 8dp di `CourseTag` dan sebagai teks + latar lembut di `CourseMonogram` dan petak mata kuliah di halaman Matkul.
 
 ### Neutral
 - **Krem Pagi** (`ground`; malam `ground-dark`): latar layar, jendela, dan splash (`@color/ground`) sehingga tidak ada kilatan putih saat start.
 - **Kertas Putih** (`surface-card`; malam `surface-card-dark`): kartu, bottom bar, sheet, field pencarian.
-- **Pasir** (`surface-subtle`): skeleton, trek bar sisa waktu, latar ikon empty state, pil netral, chip MK tersemat.
+- **Pasir** (`surface-subtle`): skeleton, trek bar sisa waktu, latar ikon empty state, pil netral.
 - **Garis Pasir** (`hairline`): dipetakan ke `outline` Material; hanya untuk outline komponen bawaan dan konten HTML (tabel), bukan tepi kartu.
 - **Cokelat Tinta** (`text-primary`) dan **Cokelat Abu** (`text-secondary`): teks utama dan metadata (kode MK, jam, sinkron).
 - **Bayangan Hangat** (`shadow-warm`): warna bayangan kartu; di malam hari bayangan tidak dirender.
@@ -280,7 +280,7 @@ Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaC
 ### Named Rules
 **The Blue-Means-Press Rule.** Biru aksi hanya untuk yang bisa ditekan. Teks informatif, judul, dan dekorasi tidak pernah biru.
 
-**The Dot-Not-Text Rule.** Warna identitas MK hanya di titik `CourseTag` dan monogram. Teks kode MK di samping pil status selalu `text-secondary`, agar tidak terbaca sebagai status.
+**The Dot-Not-Text Rule.** Warna identitas MK hanya di titik `CourseTag`, monogram, dan petak Matkul (latar `soft`, kode MK `accent`). Teks kode MK di samping pil status selalu `text-secondary`, agar tidak terbaca sebagai status.
 
 **The Honest Status Rule.** Amber, hijau, dan merah hanya muncul ketika membawa status atau urgensi nyata. Draft = amber (pengingat tetap jalan), Terkumpul = hijau.
 
@@ -295,7 +295,7 @@ Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaC
 ### Hierarchy
 - **Display** (800, 34/40sp, -0.8sp, tabular): digit countdown hidup di kartu Paling dekat dan detail tugas.
 - **Headline** (800, 26/32sp, -0.5sp): judul layar (`ScreenHeader`) dan "N tugas menunggumu". Headline-large (30/36sp) dan headline-small (700, 22/28sp, judul sheet pratinjau) tersedia.
-- **Title** (700, 17/23sp): judul seksi. Title-large (20/26sp) untuk judul di kartu Paling dekat; title-small (15/20sp) untuk judul baris tugas serta nama MK di kartu MK dan chip MK tersemat.
+- **Title** (700, 17/23sp): judul seksi. Title-large (20/26sp) untuk judul di kartu Paling dekat; title-small (15/20sp) untuk judul baris tugas serta nama MK di kartu dan petak MK.
 - **Body** (500, 14/21sp): teks umum, "Tutup <hari, jam>", baris pratinjau. Body-large 16/24sp untuk sapaan dan field; body-small 13/18sp untuk metadata dan "Sinkron …".
 - **Label** (700, 13/16sp, +0.1sp): kode MK, jumlah tugas terkumpul. Label-large (800, 15/20sp) untuk teks tombol; label-small (800, 11/14sp, +0.3sp, tabular) khusus pil status.
 
@@ -306,9 +306,9 @@ Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaC
 
 ## Layout
 
-Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip bergulir horizontal dengan jarak 8dp (MK tersemat 10dp, lebar kartu 168dp).
+Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip bergulir horizontal dengan jarak 8dp.
 
-Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", MK tersemat, seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul dengan jumlah yang belum beres, field pencarian pil, satu kartu per mata kuliah (tenggat terdekat dulu) dengan pull-to-refresh, lalu baris tugas kelas lain. Saat mencari, kartu diganti satu daftar hasil. Snackbar muncul di bawah tengah dengan padding 12dp.
+Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul dengan jumlah yang belum beres, field pencarian pil, satu kartu per mata kuliah (tenggat terdekat dulu) dengan pull-to-refresh, lalu baris tugas kelas lain. Saat mencari, kartu diganti satu daftar hasil. Matkul: judul dengan jumlah MK dan label sinkron, lalu petak dua kolom berjarak 8dp urut abjad (layar lebar menambah kolom). Snackbar muncul di bawah tengah dengan padding 12dp.
 
 Target sentuh minimal 48dp (tombol ikon, header lipat, baris aksi); CTA utama minimal 52dp; baris toggle Pengaturan minimal 56dp.
 
@@ -348,8 +348,9 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 - **Background:** `surface-card`.
 - **Shadow Strategy:** Warm card (lihat Elevation & Depth).
 - **Border:** tidak ada.
-- **Internal Padding:** default 18dp horizontal × 16dp vertikal; compact 16×12dp; MK tersemat 12×12dp.
+- **Internal Padding:** default 18dp horizontal × 16dp vertikal; compact 16×12dp; petak MK 14×12dp.
 - **Kartu mata kuliah (Tugas):** monogram 44dp, nama MK, tenggat terdekat berwarna urgensi + "N terlewat" merah, lalu satu batang 6dp per tugas (hijau terkumpul, merah terlewat, amber draft, `hairline` belum) dengan "N dari M terkumpul". Diketuk = membuka `TaskRow` di dalam kartu yang sama; tugas terkumpul dilipat di bawahnya. Kartu pertama terbuka saat layar pertama kali dimuat. Batang bukan satu-satunya pembawa arti: jumlahnya selalu ada sebagai teks.
+- **Petak mata kuliah (Matkul):** sudut 24dp, tanpa bayangan, latar `soft` MK, tinggi minimal 116dp dan sama tinggi dalam satu baris. Isinya kode MK (headline-small 800, `accent`), nama MK (title-small, maks 3 baris), lalu satu baris keadaan tugas di dasar petak: "Tugas hari ini" / "Tugas besok" (800), "N tugas terlewat", "Tugas Jum 4 Des", atau "Tidak ada tugas". Baris ini tidak memakai warna status karena latarnya sudah berwarna.
 
 ### Inputs / Fields
 - **Search:** `TextField` pil 999dp, latar `surface-card`, tanpa garis indikator (transparan), bayangan hangat 0.7, ikon cari dan tombol hapus `text-secondary`, kursor `primary-blue`.
@@ -420,7 +421,7 @@ Dipusatkan di `Haptics`/`rememberHaptics`:
 ### Don't:
 - **Don't** tambahkan garis tepi 1dp pada kartu atau tumpuk bayangan; kedalaman hanya dari `warmShadow`, dan tidak ada bayangan di mode gelap.
 - **Don't** pakai kicker/eyebrow (label kecil kapital di atas judul); judul berdiri sendiri.
-- **Don't** warnai teks kode/nama MK dengan warna identitas MK; warna MK hanya di titik dan monogram.
+- **Don't** warnai teks kode/nama MK dengan warna identitas MK; warna MK hanya di titik, monogram, dan petak Matkul.
 - **Don't** pakai amber, hijau, atau merah sebagai dekorasi; status hanya di tempat yang bermakna.
 - **Don't** buat pemuatan halaman yang diorkestrasi atau animasi pantulan saat muncul; masuk bertahap hanya sekali, maksimal 8 item.
 - **Don't** kembali ke dasbor angka KPI atau daftar kartu bergaris seragam ala ledger lama.

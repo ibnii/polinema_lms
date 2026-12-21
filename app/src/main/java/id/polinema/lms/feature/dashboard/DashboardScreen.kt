@@ -6,12 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,14 +61,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.NationalHolidays
 import id.polinema.lms.core.ui.components.AcademicMonthCalendar
 import id.polinema.lms.core.ui.components.AllClearNote
-import id.polinema.lms.core.ui.components.CourseMonogram
 import id.polinema.lms.core.ui.components.Dp4
 import id.polinema.lms.core.ui.components.SectionHeader
 import id.polinema.lms.core.ui.components.SkeletonCard
@@ -80,7 +74,6 @@ import id.polinema.lms.core.ui.components.TaskPreviewSheet
 import id.polinema.lms.core.ui.components.TaskRow
 import id.polinema.lms.core.ui.components.WarmCard
 import id.polinema.lms.core.ui.components.academicDateLabel
-import id.polinema.lms.core.ui.components.containHorizontalScroll
 import id.polinema.lms.core.ui.components.dayName
 import id.polinema.lms.core.ui.components.monthName
 import id.polinema.lms.core.ui.components.rememberHaptics
@@ -102,7 +95,6 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenTask: (String) -> Unit,
     onOpenTasksWithFilter: (String) -> Unit,
-    onOpenCourse: (String) -> Unit,
     onOpenProfile: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
@@ -289,25 +281,6 @@ fun DashboardScreen(
                     } else if (state.upcoming.isEmpty()) {
                         item(key = "allClear") {
                             AllClearNote(state.submittedCount, modifier = panel.padding(horizontal = 16.dp, vertical = 12.dp))
-                        }
-                    }
-                }
-
-                if (state.pinnedCourses.isNotEmpty()) {
-                    item(key = "pinned") {
-                        Column(panel) {
-                            SectionHeader("Mata kuliah disematkan", modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp))
-                            val pinnedRowState = rememberLazyListState()
-                            LazyRow(
-                                state = pinnedRowState,
-                                modifier = Modifier.containHorizontalScroll(pinnedRowState),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            ) {
-                                items(state.pinnedCourses, key = { it.id }) { course ->
-                                    PinnedCourseChip(course) { onOpenCourse(course.id) }
-                                }
-                            }
                         }
                     }
                 }
@@ -531,29 +504,4 @@ private fun OverdueHeader(count: Int, open: Boolean, modifier: Modifier = Modifi
 private fun initials(name: String): String {
     val parts = name.split(" ").filter { it.isNotBlank() && !it.all(Char::isDigit) && it != "MAHASISWA" }
     return parts.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "PL" }
-}
-
-@Composable
-private fun PinnedCourseChip(course: CourseEntity, onClick: () -> Unit) {
-    val colors = PolinemaTheme.colors
-    Row(
-        modifier = Modifier
-            .width(200.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceSubtle)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CourseMonogram(course.rawTitle.ifBlank { course.title }, size = 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            course.title,
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.textPrimary,
-            maxLines = 2,
-            minLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }

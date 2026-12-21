@@ -2,12 +2,14 @@ package id.polinema.lms.feature.courses
 
 import id.polinema.lms.core.ui.components.warmShadow
 import id.polinema.lms.core.ui.components.CardShape
+import id.polinema.lms.core.ui.components.EmptyState
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -116,9 +119,11 @@ fun CourseDetailScreen(
                         onClick = viewModel::toggleTasksOnly,
                         label = { Text("Tugas saja") },
                     )
-                    TextButton(onClick = viewModel::expandOrCollapseAll) {
-                        val allOpen = state.expandedIds.size == state.meetings.size && state.meetings.isNotEmpty()
-                        Text(if (allOpen) "Tutup Semua" else "Buka Semua")
+                    if (!state.showNoTasks) {
+                        TextButton(onClick = viewModel::expandOrCollapseAll) {
+                            val allOpen = state.expandedIds.size == state.meetings.size && state.meetings.isNotEmpty()
+                            Text(if (allOpen) "Tutup Semua" else "Buka Semua")
+                        }
                     }
                 }
             }
@@ -154,13 +159,26 @@ fun CourseDetailScreen(
                 }
             }
 
-            items(state.meetings, key = { it.id }) { meeting ->
+            if (state.showNoTasks) {
+                item(key = "noTasks") {
+                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            icon = Icons.Outlined.TaskAlt,
+                            title = "Tidak ada tugas",
+                            body = "Belum ada tugas di mata kuliah ini. Materinya tetap bisa dilihat di semua pertemuan.",
+                            actionLabel = "Tampilkan semua pertemuan",
+                            onAction = viewModel::toggleTasksOnly,
+                        )
+                    }
+                }
+            }
+
+            items(state.visibleMeetings, key = { it.id }) { meeting ->
                 val filteredActivities = if (state.tasksOnly) {
                     meeting.activities.filter { it.type == ActivityType.ASSIGN }
                 } else {
                     meeting.activities
                 }
-                if (state.tasksOnly && filteredActivities.isEmpty()) return@items
 
                 val isExpanded = state.expandedIds.contains(meeting.id)
                 Surface(

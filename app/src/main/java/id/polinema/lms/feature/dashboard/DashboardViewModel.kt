@@ -3,7 +3,6 @@ package id.polinema.lms.feature.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
-import id.polinema.lms.core.database.CourseEntity
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
@@ -136,7 +135,6 @@ data class DashboardUiState(
     val upcoming: List<TaskEntity> = emptyList(),
     val overdue: List<TaskEntity> = emptyList(),
     val hiddenOverdue: List<TaskEntity> = emptyList(),
-    val pinnedCourses: List<CourseEntity> = emptyList(),
     /** Kalender dilipat jadi satu minggu (pilihan pengguna, diingat). */
     val calendarCollapsed: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -168,11 +166,10 @@ class DashboardViewModel(
 
     val state: StateFlow<DashboardUiState> = combine(
         container.database.taskDao().observeTasks(),
-        container.database.courseDao().observeCourses(),
         syncMetaFlow,
         refreshing,
         errorMsg,
-    ) { tasks, courses, meta, isSyncing, err ->
+    ) { tasks, meta, isSyncing, err ->
         val user = container.sessionStore.load()?.user
         val now = System.currentTimeMillis()
         val seedAtMs = meta.seedAt?.toLongOrNull()
@@ -193,7 +190,6 @@ class DashboardViewModel(
             upcoming = listOfNotNull(metrics.nextUp) + metrics.upcoming,
             overdue = metrics.overdue,
             hiddenOverdue = metrics.hiddenOverdue,
-            pinnedCourses = courses.filter { it.isPinned },
             calendarCollapsed = meta.calendarCollapsed,
             isRefreshing = isSyncing,
             errorMessage = err,

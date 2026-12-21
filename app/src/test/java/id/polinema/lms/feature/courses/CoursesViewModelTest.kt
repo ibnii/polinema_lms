@@ -49,4 +49,18 @@ class CoursesViewModelTest {
         val reloaded = first.copy(expandedIds = setOf("a")).withMeetings("MK", listOf(meeting("a"), meeting("b"), meeting("c")))
         assertEquals(setOf("a"), reloaded.expandedIds)
     }
+
+    @Test
+    fun showsNoTasksNoteOnlyWhenFilterFindsNothing() {
+        fun meeting(id: String, vararg types: ActivityType) = CourseMeeting(
+            id = id, index = 1, title = id,
+            activities = types.map { CourseActivity(id = "$id$it", cmid = "1", title = "x", type = it, url = "") },
+        )
+        val materialOnly = CourseDetailUiState(tasksOnly = true, meetings = listOf(meeting("a", ActivityType.RESOURCE), meeting("b")))
+        assertEquals(true, materialOnly.showNoTasks)
+        assertEquals(false, materialOnly.copy(tasksOnly = false).showNoTasks)
+        assertEquals(false, materialOnly.copy(meetings = materialOnly.meetings + meeting("c", ActivityType.ASSIGN)).showNoTasks)
+        // Belum ada pertemuan yang dimuat: jangan menyimpulkan apa pun.
+        assertEquals(false, materialOnly.copy(meetings = emptyList()).showNoTasks)
+    }
 }
