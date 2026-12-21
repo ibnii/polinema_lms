@@ -3,8 +3,10 @@ package id.polinema.lms.feature.dashboard
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.ui.components.DayMark
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 
 class DashboardViewModelTest {
 
@@ -63,6 +65,35 @@ class DashboardViewModelTest {
             nowMs = now,
         )
         assertEquals(1, metrics.newTaskCount)
+    }
+
+    @Test
+    fun tasksAreGroupedByWibDeadlineDateIncludingSubmittedButNotHiddenOrWrongClass() {
+        val now = DateUtils.parseIndonesianDateEpochMs("20 Desember 2026 16:00")!!
+        val lateNight = DateUtils.parseIndonesianDateEpochMs("22 Desember 2026 23:59")!!
+        val morning = DateUtils.parseIndonesianDateEpochMs("22 Desember 2026 00:30")!!
+        val tasks = listOf(
+            task("late", TaskStatus.PENDING, lateNight, now),
+            task("early", TaskStatus.SUBMITTED, morning, now),
+            task("overdue", TaskStatus.PENDING, now - 3_600_000L, now),
+            task("hidden", TaskStatus.PENDING, now - 7_200_000L, now),
+            task("wrong", TaskStatus.PENDING, lateNight, now, isWrongClass = true),
+            task("none", TaskStatus.PENDING, lateNight, now).copy(deadlineEpochMs = null),
+        )
+
+        val byDate = DashboardMetricsCalculator.compute(tasks, nowMs = now, hiddenCmids = setOf("hidden")).tasksByDate
+
+        assertEquals(setOf(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22)), byDate.keys)
+        assertEquals(listOf("early", "late"), byDate[LocalDate.of(2026, 12, 22)]!!.map { it.cmid })
+        assertEquals(listOf("overdue"), byDate[LocalDate.of(2026, 12, 20)]!!.map { it.cmid })
+    }
+
+    @Test
+    fun dayMarkFollowsStatusAndDeadline() {
+        val now = DateUtils.parseIndonesianDateEpochMs("20 Desember 2026 16:00")!!
+        assertEquals(DayMark.SUBMITTED, dayMarkOf(task("1", TaskStatus.SUBMITTED, now - 1_000L, now), now))
+        assertEquals(DayMark.OVERDUE, dayMarkOf(task("2", TaskStatus.DRAFT, now - 1_000L, now), now))
+        assertEquals(DayMark.PENDING, dayMarkOf(task("3", TaskStatus.DRAFT, now + 1_000L, now), now))
     }
 
     private fun task(

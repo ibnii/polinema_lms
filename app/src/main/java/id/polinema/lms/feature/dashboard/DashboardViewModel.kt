@@ -10,6 +10,7 @@ import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
 import id.polinema.lms.core.domain.TaskSyncEngine
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.ui.components.DayMark
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import java.time.LocalDate
 
 data class DashboardMetrics(
     val currentWeek: Int,
@@ -43,7 +45,16 @@ data class DashboardMetrics(
     val hiddenOverdue: List<TaskEntity> = emptyList(),
     val draftCount: Int = 0,
     val waitingCount: Int = 0,
+    /** Semua tugas bertenggat (termasuk yang sudah terkumpul) per tanggal WIB, urut jam. */
+    val tasksByDate: Map<LocalDate, List<TaskEntity>> = emptyMap(),
 )
+
+/** Titik kalender untuk satu tugas: hijau bila terkumpul, merah bila terlewat. */
+fun dayMarkOf(task: TaskEntity, nowMs: Long): DayMark = when {
+    task.status == TaskStatus.SUBMITTED -> DayMark.SUBMITTED
+    (task.deadlineEpochMs ?: Long.MAX_VALUE) <= nowMs -> DayMark.OVERDUE
+    else -> DayMark.PENDING
+}
 
 object DashboardMetricsCalculator {
     private const val NEW_WINDOW_MS = 24L * 60L * 60L * 1000L
@@ -105,30 +116,29 @@ object DashboardMetricsCalculator {
             hiddenOverdue = hiddenOverdue,
             draftCount = active.count { it.status == TaskStatus.DRAFT },
             waitingCount = future.size,
+            tasksByDate = valid
+                .filter { it.deadlineEpochMs != null }
+                .sortedBy { it.deadlineEpochMs }
+                .groupBy { DateUtils.currentTimeWib(it.deadlineEpochMs!!).toLocalDate() },
         )
     }
 }
 
 data class DashboardUiState(
-    val classCode: String = "",
     val studentName: String = "",
     val lastSyncLabel: String = "Belum disinkronkan",
-    val currentWeek: Int = 1,
-    val semesterLabel: String = "",
-    val dueTodayOrOverdueCount: Int = 0,
-    val newTaskCount: Int = 0,
     val initialSeedAtMs: Long? = null,
-    val activeTasks: List<TaskEntity> = emptyList(),
-    val completedTasks: List<TaskEntity> = emptyList(),
-    val pinnedCourses: List<CourseEntity> = emptyList(),
-    val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
-    val nextUp: TaskEntity? = null,
+    val submittedCount: Int = 0,
+    val tasksByDate: Map<LocalDate, List<TaskEntity>> = emptyMap(),
+    /** Tugas mendatang urut tenggat; yang tanpa batas waktu di akhir. */
     val upcoming: List<TaskEntity> = emptyList(),
     val overdue: List<TaskEntity> = emptyList(),
     val hiddenOverdue: List<TaskEntity> = emptyList(),
-    val draftCount: Int = 0,
-    val waitingCount: Int = 0,
+    val pinnedCourses: List<CourseEntity> = emptyList(),
+    /** Kalender dilipat jadi satu minggu (pilihan pengguna, diingat). */
+    val calendarCollapsed: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
     val hasLoaded: Boolean = false,
 )
 
@@ -136,6 +146,7 @@ private data class MetaSnapshot(
     val lastSync: String?,
     val seedAt: String?,
     val hidden: Set<String>,
+    val calendarCollapsed: Boolean,
 )
 
 class DashboardViewModel(
@@ -150,7 +161,8 @@ class DashboardViewModel(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
-    ) { lastSync, seedAt, hidden -> MetaSnapshot(lastSync, seedAt, HiddenTasks.parse(hidden)) }
+        container.database.syncMetaDao().observeValue(KEY_CALENDAR_COLLAPSED),
+    ) { lastSync, seedAt, hidden, collapsed -> MetaSnapshot(lastSync, seedAt, HiddenTasks.parse(hidden), collapsed == "1") }
 
     val state: StateFlow<DashboardUiState> = combine(
         container.database.taskDao().observeTasks(),
@@ -171,25 +183,18 @@ class DashboardViewModel(
         val lastSyncMs = meta.lastSync?.toLongOrNull()
 
         DashboardUiState(
-            classCode = user?.classCode ?: "Polinema",
             studentName = user?.name.orEmpty(),
             lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs, now),
-            currentWeek = metrics.currentWeek,
-            semesterLabel = metrics.semesterLabel,
-            dueTodayOrOverdueCount = metrics.dueTodayOrOverdueCount,
-            newTaskCount = metrics.newTaskCount,
             initialSeedAtMs = seedAtMs,
-            activeTasks = metrics.activeTasks,
-            completedTasks = metrics.completedTasks,
-            pinnedCourses = courses.filter { it.isPinned },
-            isRefreshing = isSyncing,
-            errorMessage = err,
-            nextUp = metrics.nextUp,
-            upcoming = metrics.upcoming,
+            submittedCount = metrics.completedTasks.size,
+            tasksByDate = metrics.tasksByDate,
+            upcoming = listOfNotNull(metrics.nextUp) + metrics.upcoming,
             overdue = metrics.overdue,
             hiddenOverdue = metrics.hiddenOverdue,
-            draftCount = metrics.draftCount,
-            waitingCount = metrics.waitingCount,
+            pinnedCourses = courses.filter { it.isPinned },
+            calendarCollapsed = meta.calendarCollapsed,
+            isRefreshing = isSyncing,
+            errorMessage = err,
             hasLoaded = true,
         )
     }.combine(studentName) { s, name -> if (name.isBlank()) s else s.copy(studentName = name) }
@@ -270,9 +275,19 @@ class DashboardViewModel(
         viewModelScope.launch { HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden) }
     }
 
+    fun setCalendarCollapsed(collapsed: Boolean) {
+        viewModelScope.launch {
+            container.database.syncMetaDao().putValue(KEY_CALENDAR_COLLAPSED, if (collapsed) "1" else "0")
+        }
+    }
+
     fun moodleUrlFor(task: TaskEntity): String = container.spadaScraper.resolveGatewaySsoUrl(task.url)
 
     fun dismissError() {
         errorMsg.value = null
+    }
+
+    private companion object {
+        const val KEY_CALENDAR_COLLAPSED = "dashboard_calendar_collapsed"
     }
 }

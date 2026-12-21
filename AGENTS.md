@@ -30,10 +30,10 @@ polinema_lms/
     │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
-    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/NextUpCard, RichHtmlView, DataGrid, SharedTransitions)
+    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskCard/TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
-        ├── dashboard/               # DashboardScreen (kalender akademik bulanan dengan keterangan tanggal merah, Minggu N/16, KPI, prioritas)
+        ├── dashboard/               # DashboardScreen (kalender akademik sebulan penuh dengan titik tenggat per tanggal, bisa dilipat jadi satu minggu dan diingat; panel tugas untuk tanggal terpilih, Berikutnya, MK disematkan, Terlewat)
         ├── tasks/                   # TasksScreen (filter status & minggu kuliah, search, verifikasi Moodle)
         ├── courses/                 # CoursesScreen & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)

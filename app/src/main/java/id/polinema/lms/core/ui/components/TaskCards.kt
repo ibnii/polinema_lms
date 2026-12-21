@@ -3,7 +3,9 @@ package id.polinema.lms.core.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -224,25 +226,23 @@ fun NextUpCard(
 
 /** Keadaan saat tidak ada tugas mendatang: tenang, bukan perayaan berlebihan. */
 @Composable
-fun AllClearCard(modifier: Modifier = Modifier, submittedThisWeek: Int) {
+fun AllClearNote(submittedCount: Int, modifier: Modifier = Modifier) {
     val colors = PolinemaTheme.colors
-    WarmCard(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.submittedGreenBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.submittedGreenFg)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text("Tidak ada tenggat mendatang", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Text(
-                    if (submittedThisWeek > 0) "$submittedThisWeek tugas sudah terkumpul. Istirahat dulu." else "Tarik ke bawah untuk cek tugas baru dari SPADA.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                )
-            }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.submittedGreenBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.submittedGreenFg)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("Tidak ada tenggat mendatang", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Text(
+                if (submittedCount > 0) "$submittedCount tugas sudah terkumpul. Istirahat dulu." else "Tarik ke bawah untuk cek tugas baru dari SPADA.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
         }
     }
 }
@@ -366,6 +366,119 @@ private fun TaskCardBody(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Tugas sebagai baris tanpa kartu, untuk panel Beranda. Interaksinya sama dengan [TaskCard].
+ * [sharedBounds] dimatikan bila tugas yang sama sudah tampil di bagian lain layar.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TaskRow(
+    task: TaskEntity,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    isNew: Boolean = false,
+    onPreview: (() -> Unit)? = null,
+    onOpenInMoodle: (() -> Unit)? = null,
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
+    sharedBounds: Boolean = true,
+) {
+    val colors = PolinemaTheme.colors
+    val haptics = rememberHaptics()
+    val now by rememberLiveNow(task.deadlineEpochMs)
+    val countdown = DateUtils.formatCountdownLabel(task.deadlineEpochMs, now)
+    val reduced = LocalReducedMotion.current
+    val dim by animateFloatAsState(
+        targetValue = if (isHidden) 0.45f else 1f,
+        animationSpec = if (reduced) snap() else tween(PolinemaMotion.MEDIUM),
+        label = "hiddenDim",
+    )
+    val submitted = task.status == TaskStatus.SUBMITTED
+    val deadlineColor = when {
+        submitted -> colors.textSecondary
+        countdown.urgency == UrgencyLevel.OVERDUE || countdown.urgency == UrgencyLevel.CRITICAL -> colors.dangerFg
+        countdown.urgency == UrgencyLevel.WARNING -> colors.draftAmberFg
+        else -> colors.textPrimary
+    }
+    val clock = task.deadlineEpochMs?.let(DateUtils::formatClockWib)
+    val day = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now).removeSuffix(clock.orEmpty()).trimEnd(' ', ',', '·')
+    // Sisa hari sudah terbaca dari kalender: pil hanya untuk status dan urgensi.
+    val showPill = submitted || task.status == TaskStatus.DRAFT || isNew ||
+        (countdown.urgency != UrgencyLevel.NORMAL && countdown.urgency != UrgencyLevel.NONE)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (sharedBounds) Modifier.sharedTaskBounds(task.cmid) else Modifier)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClickLabel = "Pratinjau cepat",
+                onLongClick = onPreview?.let { p -> { haptics.longPress(); p() } },
+            )
+            .semantics {
+                customActions = buildList {
+                    onOpenInMoodle?.let { add(CustomAccessibilityAction("Buka di Moodle") { it(); true }) }
+                    onPreview?.let { add(CustomAccessibilityAction("Pratinjau cepat") { it(); true }) }
+                }
+            }
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f).alpha(dim), verticalAlignment = Alignment.CenterVertically) {
+            CourseMonogram(task.courseTitle)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    task.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    CourseFilter.cleanCourseName(task.courseTitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    if (clock == null) "Tanpa batas" else day,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+                    color = deadlineColor,
+                    maxLines = 1,
+                )
+                if (clock != null) {
+                    Text(
+                        clock,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
+                        color = deadlineColor,
+                        maxLines = 1,
+                    )
+                }
+                if (showPill) {
+                    Spacer(Modifier.height(4.dp))
+                    StatusPill(status = task.status, urgency = countdown.urgency, relativeCountdown = countdown.relativeLabel, isNew = isNew)
+                }
+            }
+        }
+        if (onToggleHidden != null) {
+            IconButton(onClick = { haptics.confirm(); onToggleHidden() }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                    contentDescription = if (isHidden) "Tampilkan lagi tugas ini" else "Sembunyikan tugas ini",
+                    tint = if (isHidden) colors.primaryBlue else colors.textSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
