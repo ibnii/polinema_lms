@@ -29,7 +29,7 @@ polinema_lms/
     │   ├── database/                # AppDatabase (v4, AutoMigration), Entities (termasuk arsip tugas yang hilang dari SPADA), DAOs, PageCache (isi layar per akun: detail tugas, nilai, chat, jawaban yang belum terkirim), CacheJanitor (batas 300 MB / 180 hari)
     │   ├── notification/            # TaskSyncRunner (satu pintu: sinkron → notifikasi → pengingat), RefreshController, SyncHealth (gagal sinkron tidak diam-diam), NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, DeadlineSnooze, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
-    │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
+    │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder (render halaman utuh & potongan zoom), PdfViewport (posisi, zoom, tata letak halaman), AuthenticatedImageLoader
     │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (BackTopBar, SyncErrorCard, WarmCard, TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
@@ -40,7 +40,7 @@ polinema_lms/
         ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)
         ├── chat/                    # ChatListScreen & ChatThreadScreen
-        ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app), FileOpener (unduh dengan progres dan batal, lalu buka)
+        ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app), PdfViewer (kanvas PDF: gestur, lapisan tajam, gulir cepat), FileOpener (unduh dengan progres dan batal, lalu buka)
         ├── more/                    # MoreMenuScreen & AboutScreen (versi, privasi, kode sumber, lisensi Nunito)
         ├── presensi/                # PresensiScreen (tabel jam tidak hadir per semester dan tabel rincian, urut dari Semester 1; cache + login ulang via Credential Manager), PresensiTable (isi kedua tabel dan format jam)
         ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema Sistem/Terang/Gelap/GitHub Dark, pembaruan, Logout)
