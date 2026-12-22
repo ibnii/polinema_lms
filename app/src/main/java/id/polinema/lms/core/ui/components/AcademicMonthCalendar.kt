@@ -173,7 +173,7 @@ private fun DayCell(
         append(dayName(date))
         if (today) append(", hari ini")
         holiday?.let { append(", libur: $it") }
-        if (marks.isNotEmpty()) append(", ${marks.size} tugas")
+        if (marks.isNotEmpty()) append(", ${describeMarks(marks)}")
     }
     Column(
         modifier = Modifier
@@ -222,6 +222,16 @@ private fun DayCell(
             }
         }
     }
+}
+
+/** Arti warna titik untuk pembaca layar: "3 tugas: 1 terlewat, 2 terkumpul". */
+internal fun describeMarks(marks: List<DayMark>): String {
+    if (marks.isEmpty()) return ""
+    val parts = listOf(DayMark.OVERDUE to "terlewat", DayMark.PENDING to "belum dikumpulkan", DayMark.SUBMITTED to "terkumpul")
+        .map { (mark, label) -> marks.count { it == mark } to label }
+        .filter { it.first > 0 }
+    return if (parts.size == 1) "${marks.size} tugas ${parts.single().second}"
+    else "${marks.size} tugas: " + parts.joinToString(", ") { "${it.first} ${it.second}" }
 }
 
 @Composable

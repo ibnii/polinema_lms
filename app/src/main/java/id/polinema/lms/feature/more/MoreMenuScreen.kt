@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,21 +100,19 @@ fun MoreMenuScreen(
             }
 
             WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
-                MenuRow(Icons.Outlined.Assessment, colors.submittedGreenFg, colors.submittedGreenBg, "Nilai", "Ringkasan & rincian per mata kuliah", onOpenGrades)
+                MenuRow(Icons.Outlined.Assessment, "Nilai", "Ringkasan & rincian per mata kuliah", onOpenGrades)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
-                MenuRow(Icons.Outlined.EventAvailable, colors.dangerFg, colors.dangerBg, "Presensi", "Alpha, ijin, dan sakit dari SiAkad", onOpenPresensi)
+                MenuRow(Icons.Outlined.EventAvailable, "Presensi", "Alpha, izin, dan sakit dari SiAkad", onOpenPresensi)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
-                MenuRow(Icons.AutoMirrored.Outlined.Chat, colors.primarySoftFg, colors.primarySoftBg, "Pesan Moodle", "Chat dengan dosen dan teman sekelas", onOpenChat)
+                MenuRow(Icons.AutoMirrored.Outlined.Chat, "Pesan Moodle", "Chat dengan dosen dan teman sekelas", onOpenChat)
                 HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
-                MenuRow(Icons.Outlined.Settings, colors.draftAmberFg, colors.draftAmberBg, "Pengaturan", "Pengingat, tema, baterai, dan akun", onOpenSettings)
+                MenuRow(Icons.Outlined.Settings, "Pengaturan", "Pengingat, tema, baterai, dan akun", onOpenSettings)
             }
 
             Box {
                 WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
                     MenuRow(
                         icon = Icons.Outlined.SystemUpdate,
-                        tint = colors.primarySoftFg,
-                        tintBg = colors.primarySoftBg,
                         title = "Pembaruan Aplikasi",
                         subtitle = availableUpdate?.let { "Versi $it tersedia · terpasang v$installedVersion" }
                             ?: "Versi terpasang v$installedVersion",
@@ -141,10 +138,8 @@ fun MoreMenuScreen(
             WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
                 MenuRow(
                     icon = Icons.Outlined.Info,
-                    tint = colors.textSecondary,
-                    tintBg = colors.ground,
-                    title = "About",
-                    subtitle = "Tentang aplikasi, privasi, dan lisensi",
+                    title = "Tentang",
+                    subtitle = "Aplikasi, privasi, dan lisensi",
                     onClick = onOpenAbout,
                 )
             }
@@ -169,8 +164,6 @@ fun MoreMenuScreen(
 @Composable
 private fun MenuRow(
     icon: ImageVector,
-    tint: Color,
-    tintBg: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -185,8 +178,8 @@ private fun MenuRow(
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(tintBg), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = tint)
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceSubtle), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.textSecondary)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

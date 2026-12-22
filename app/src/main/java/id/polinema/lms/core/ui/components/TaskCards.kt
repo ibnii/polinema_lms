@@ -2,6 +2,7 @@ package id.polinema.lms.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -18,24 +19,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.draw.alpha
-import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -46,11 +46,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.database.TaskEntity
@@ -67,23 +71,26 @@ import kotlinx.coroutines.delay
 // ------------------------------------------------------------------------------- waktu hidup
 
 /**
- * "Sekarang" yang berdetak sesuai kebutuhan presisi: tiap detik bila < 48 jam ke deadline,
- * selain itu tiap menit.
+ * "Sekarang" yang berdetak tepat saat sisa menitnya berganti. [seconds] hanya untuk hitung mundur
+ * besar yang menampilkan detik; daftar cukup per menit supaya tidak menggambar ulang tiap detik.
  */
 @Composable
-fun rememberLiveNow(deadlineMs: Long?): State<Long> = produceState(System.currentTimeMillis(), deadlineMs) {
-    while (true) {
-        val now = System.currentTimeMillis()
-        value = now
-        val remaining = (deadlineMs ?: Long.MAX_VALUE) - now
-        val step = when {
-            remaining in 0..3_600_000L -> 1_000L - (now % 1_000L)
-            remaining in 0..(2 * 86_400_000L) -> 1_000L - (now % 1_000L)
-            else -> 60_000L
+fun rememberLiveNow(deadlineMs: Long?, seconds: Boolean = false): State<Long> =
+    produceState(System.currentTimeMillis(), deadlineMs, seconds) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            value = now
+            delay(nextTickDelay(deadlineMs, now, seconds))
         }
-        delay(step.coerceAtLeast(250L))
     }
+
+internal fun nextTickDelay(deadlineMs: Long?, nowMs: Long, seconds: Boolean): Long {
+    val remaining = (deadlineMs ?: return 60_000L - nowMs % 60_000L) - nowMs
+    if (seconds && remaining in 0..SECONDS_WINDOW_MS) return 1_000L - nowMs % 1_000L
+    return Math.floorMod(remaining, 60_000L) + 1L
 }
+
+private const val SECONDS_WINDOW_MS = 48L * 3_600_000
 
 /** "29:45:12" bila < 48 jam (detik berdetak), "3 hari 5 jam" bila lebih; null bila lewat/tanpa deadline. */
 fun formatLiveCountdown(deadlineMs: Long?, nowMs: Long): String? {
@@ -120,7 +127,7 @@ fun NextUpCard(
 ) {
     val colors = PolinemaTheme.colors
     val haptics = rememberHaptics()
-    val now by rememberLiveNow(task.deadlineEpochMs)
+    val now by rememberLiveNow(task.deadlineEpochMs, seconds = true)
     val countdown = DateUtils.formatCountdownLabel(task.deadlineEpochMs, now)
     val live = formatLiveCountdown(task.deadlineEpochMs, now)
     val remaining = (task.deadlineEpochMs ?: now) - now
@@ -285,6 +292,7 @@ fun TaskRow(
         else -> colors.textPrimary
     }
     val clock = task.deadlineEpochMs?.let(DateUtils::formatClockWib)
+    val unreadable = DateUtils.unreadableDeadline(task.deadlineRaw, task.deadlineEpochMs)
     val day = DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now).removeSuffix(clock.orEmpty()).trimEnd(' ', ',', '·')
     // Sisa hari sudah terbaca dari kalender: pil hanya untuk status dan urgensi.
     val showPill = (submitted && showSubmittedPill) || task.status == TaskStatus.DRAFT || (isNew && !submitted) ||
@@ -335,11 +343,17 @@ fun TaskRow(
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    if (clock == null) "Tanpa batas" else day,
+                    unreadable ?: if (clock == null) "Tanpa batas" else day,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR),
                     color = deadlineColor,
-                    maxLines = 1,
+                    maxLines = if (unreadable != null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = 120.dp),
                 )
+                if (unreadable != null && !submitted) {
+                    Text("Tanpa pengingat", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1)
+                }
                 if (clock != null) {
                     Text(
                         clock,
@@ -400,8 +414,13 @@ fun TaskPreviewSheet(
                 Text(task.meetingTitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
             }
             Spacer(Modifier.height(16.dp))
-            PreviewRow("Batas waktu", DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now))
-            PreviewRow("Sisa waktu", formatLiveCountdown(task.deadlineEpochMs, now) ?: countdown.relativeLabel)
+            val unreadable = DateUtils.unreadableDeadline(task.deadlineRaw, task.deadlineEpochMs)
+            PreviewRow("Batas waktu", unreadable ?: DateUtils.formatDeadlineDayAndClock(task.deadlineEpochMs, now))
+            if (unreadable != null) {
+                PreviewRow("Pengingat", "Tidak aktif, tanggalnya tidak bisa dibaca aplikasi")
+            } else {
+                LiveRemainingRow(task.deadlineEpochMs)
+            }
             PreviewRow(
                 "Status",
                 when (task.status) {
@@ -434,6 +453,30 @@ fun TaskPreviewSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiveRemainingRow(deadlineMs: Long?) {
+    val now by rememberLiveNow(deadlineMs, seconds = true)
+    PreviewRow("Sisa waktu", formatLiveCountdown(deadlineMs, now) ?: DateUtils.formatCountdownLabel(deadlineMs, now).relativeLabel)
+}
+
+/** Hitung mundur besar. Satu-satunya bagian yang berdetak tiap detik, dan dibacakan sebagai kalimat. */
+@Composable
+fun LiveCountdown(deadlineMs: Long?, color: Color) {
+    val now by rememberLiveNow(deadlineMs, seconds = true)
+    val live = formatLiveCountdown(deadlineMs, now) ?: return
+    val spoken = "Sisa ${DateUtils.formatCountdownLabel(deadlineMs, now).relativeLabel.removeSuffix(" lagi")}"
+    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+        Text(live, style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = TABULAR), color = color)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "lagi",
+            style = MaterialTheme.typography.bodyMedium,
+            color = PolinemaTheme.colors.textSecondary,
+            modifier = Modifier.padding(bottom = 5.dp),
+        )
     }
 }
 

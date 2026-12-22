@@ -47,7 +47,7 @@ val LightPolinemaColors = PolinemaSemanticColors(
     dangerBg = Color(0xFFFDE5E1),
     draftAmberFg = Color(0xFFA75A06),
     draftAmberBg = Color(0xFFFEF1CF),
-    submittedGreenFg = Color(0xFF15803D),
+    submittedGreenFg = Color(0xFF147B3A),
     submittedGreenBg = Color(0xFFDDF5E5),
     shadow = Color(0xFF5B3A1A),
     isDark = false,
@@ -108,14 +108,14 @@ val LocalPolinemaColors = staticCompositionLocalOf { LightPolinemaColors }
 data class CourseColor(val accent: Color, val soft: Color)
 
 private val LIGHT_COURSE = mapOf(
-    "blue" to CourseColor(Color(0xFF2F6FDE), Color(0xFFE3EDFF)),
+    "blue" to CourseColor(Color(0xFF2264D7), Color(0xFFE3EDFF)),
     "indigo" to CourseColor(Color(0xFF5B4BDB), Color(0xFFEAE7FF)),
     "violet" to CourseColor(Color(0xFF9333C9), Color(0xFFF4E6FF)),
-    "emerald" to CourseColor(Color(0xFF0E8A5F), Color(0xFFDDF5EA)),
-    "teal" to CourseColor(Color(0xFF0B7F86), Color(0xFFDDF3F3)),
-    "amber" to CourseColor(Color(0xFFB45F06), Color(0xFFFFF0D6)),
-    "rose" to CourseColor(Color(0xFFD03A63), Color(0xFFFFE4EB)),
-    "slate" to CourseColor(Color(0xFFC8501F), Color(0xFFFFE7DA)),
+    "emerald" to CourseColor(Color(0xFF0C7B55), Color(0xFFDDF5EA)),
+    "teal" to CourseColor(Color(0xFF0A767D), Color(0xFFDDF3F3)),
+    "amber" to CourseColor(Color(0xFFA65806), Color(0xFFFFF0D6)),
+    "rose" to CourseColor(Color(0xFFC12E56), Color(0xFFFFE4EB)),
+    "slate" to CourseColor(Color(0xFFB1471B), Color(0xFFFFE7DA)),
 )
 
 private val DARK_COURSE = mapOf(

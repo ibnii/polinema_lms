@@ -1,28 +1,28 @@
 package id.polinema.lms.feature.tasks
 
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
+import id.polinema.lms.core.domain.IcsExport
 import id.polinema.lms.core.domain.TaskSyncEngine
+import id.polinema.lms.core.domain.minuteTicks
+import id.polinema.lms.core.network.DownloadPaths
+import id.polinema.lms.core.notification.RefreshController
+import id.polinema.lms.feature.navigation.SessionViewModel
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class TasksUiState(
     val courses: List<CourseTasks> = emptyList(),
@@ -40,6 +40,10 @@ data class TasksUiState(
     val lastSyncLabel: String = "",
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    /** Status tiap tugas sedang dicek ke Moodle di latar; daftarnya sudah bisa dipakai. */
+    val isVerifying: Boolean = false,
+    /** Tugas yang statusnya gagal dicek ke Moodle pada sinkron terakhir. */
+    val failedVerificationCount: Int = 0,
     val hasLoaded: Boolean = false,
 )
 
@@ -47,38 +51,29 @@ private data class MetaSnapshot(val seedAtMs: Long?, val hidden: Set<String>, va
 
 class TasksViewModel(
     private val container: AppContainer,
-) : ViewModel() {
+) : SessionViewModel(container) {
 
     private val query = MutableStateFlow("")
 
     /** Isi kolom cari tanpa menunggu hasil filter, supaya ketikan tidak tertinggal. */
     val queryText: StateFlow<String> = query.asStateFlow()
     private val showOtherClass = MutableStateFlow(false)
-    private val refreshing = MutableStateFlow(false)
-    private val errorMsg = MutableStateFlow<String?>(null)
-
-    /** Tiap menit, agar tugas yang baru lewat tenggat pindah ke Terlewat tanpa menunggu sinkron. */
-    private val minuteTicks = flow {
-        while (true) {
-            emit(Unit)
-            delay(60_000L)
-        }
-    }
+    private val sync = RefreshController(viewModelScope, { container.taskSyncRunner }, "Gagal menyegarkan tugas.")
 
     private val metaInputs = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_INITIAL_SEED_AT),
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
-        minuteTicks,
+        minuteTicks(),
     ) { seed, hidden, lastSync, _ -> MetaSnapshot(seed?.toLongOrNull(), HiddenTasks.parse(hidden), lastSync?.toLongOrNull()) }
 
     val state: StateFlow<TasksUiState> = combine(
         container.database.taskDao().observeTasks(),
         metaInputs,
         combine(query, showOtherClass, ::Pair),
-        refreshing,
-        errorMsg,
-    ) { all, meta, (q, showOther), isSyncing, err ->
+        combine(sync.refreshing, container.taskSyncRunner.verification, ::Pair),
+        sync.error,
+    ) { all, meta, (q, showOther), (isSyncing, verification), err ->
         val now = System.currentTimeMillis()
         val (otherClass, own) = all.partition { it.isWrongClass }
         val courses = CourseTaskGrouper.group(own, meta.hidden, now)
@@ -98,6 +93,8 @@ class TasksViewModel(
                 .let { if (meta.lastSyncMs == null) it else "Sinkron ${it.lowercase()}" },
             isRefreshing = isSyncing,
             errorMessage = err,
+            isVerifying = verification.isRunning,
+            failedVerificationCount = verification.failedCount,
             hasLoaded = true,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
@@ -129,7 +126,19 @@ class TasksViewModel(
     }
 
     fun setHidden(cmid: String, hidden: Boolean) {
-        viewModelScope.launch { HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden) }
+        viewModelScope.launch {
+            HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden)
+            // Ditampilkan lagi = diingatkan lagi, tetapi pengingat yang sudah lewat tidak ikut berbunyi.
+            container.taskSyncRunner.rescheduleReminders(skipMissed = { it.cmid == cmid })
+        }
+    }
+
+    /** @return berkas `.ics` berisi tenggat mendatang, atau null bila tidak ada yang bisa diekspor. */
+    suspend fun exportCalendar(cacheDir: File): File? = withContext(Dispatchers.IO) {
+        val hidden = HiddenTasks.parse(container.database.syncMetaDao().getValue(HiddenTasks.KEY))
+        val tasks = container.database.taskDao().getActiveOnce().filter { it.cmid !in hidden }
+        val ics = IcsExport.build(tasks, System.currentTimeMillis()) ?: return@withContext null
+        File(File(cacheDir, "${DownloadPaths.DIR}/kalender").apply { mkdirs() }, "tenggat-tugas.ics").apply { writeText(ics) }
     }
 
     fun moodleUrlFor(task: TaskEntity): String = container.spadaScraper.resolveGatewaySsoUrl(task.url)
@@ -138,44 +147,5 @@ class TasksViewModel(
         showOtherClass.value = !showOtherClass.value
     }
 
-    private var refreshJob: Job? = null
-
-    /**
-     * Refresh ulang membatalkan sync yang masih berjalan (pembatalan kooperatif) lalu memulai yang
-     * baru; hasil verifikasi yang sudah tersimpan per tugas tidak hilang. Keluar layar membatalkan
-     * otomatis lewat `viewModelScope`.
-     */
-    fun refreshNow() {
-        val previous = refreshJob
-        refreshing.value = true
-        errorMsg.value = null
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            previous?.cancelAndJoin()
-            try {
-                val self = coroutineContext[Job]
-                val summary = container.taskSyncEngine.syncTasks(
-                    verifyLimit = 10,
-                    forceVerify = true,
-                    // Daftar sudah tampil: verifikasi Moodle lanjut di latar tanpa indikator loading.
-                    onTasksReady = { if (refreshJob === self) refreshing.value = false },
-                )
-                if (summary.newTasks.isNotEmpty()) {
-                    container.notificationHelper.notifyNewTasks(summary.newTasks)
-                }
-                val allTasks = container.database.taskDao().getAllOnce()
-                container.deadlineScheduler.rescheduleAll(
-                    allTasks,
-                    container.sessionStore.getReminderOffsetsMinutes(),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                errorMsg.value = err.message ?: "Gagal menyegarkan tugas."
-            } finally {
-                if (refreshJob === coroutineContext[Job]) refreshing.value = false
-            }
-        }
-        refreshJob = job
-        job.start()
-    }
+    fun refreshNow() = sync.refresh()
 }

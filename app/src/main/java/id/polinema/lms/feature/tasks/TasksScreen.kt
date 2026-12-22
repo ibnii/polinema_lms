@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,11 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -57,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -93,6 +96,7 @@ import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
 import id.polinema.lms.feature.dashboard.DashboardMetricsCalculator
+import id.polinema.lms.feature.viewer.openExternally
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -144,7 +148,7 @@ fun TasksScreen(
         undoJob?.cancel()
         undoJob = if (!hide) null else scope.launch {
             val res = snackbar.showSnackbar(
-                message = "\"${task.title}\" disembunyikan",
+                message = "\"${task.title}\" disembunyikan dan tidak diingatkan lagi",
                 actionLabel = "Urungkan",
                 withDismissAction = true,
                 duration = SnackbarDuration.Short,
@@ -176,11 +180,28 @@ fun TasksScreen(
             ScreenHeader(
                 title = "Tugas",
                 subtitle = when {
-                    state.isRefreshing -> "Memeriksa status di Moodle…"
+                    state.isRefreshing -> "Mengambil daftar tugas…"
+                    state.isVerifying -> "Memeriksa status di Moodle…"
                     !state.hasLoaded -> null
                     else -> "${state.remainingCount} belum beres dari ${state.totalCount} · ${state.lastSyncLabel}"
                 },
             ) {
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            val file = viewModel.exportCalendar(context.cacheDir)
+                            val problem = when {
+                                file == null -> "Tidak ada tenggat mendatang untuk diekspor"
+                                !openExternally(context, file) -> "Tidak ada aplikasi kalender yang bisa membuka berkas ini"
+                                else -> null
+                            }
+                            problem?.let { snackbar.showSnackbar(it) }
+                        }
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Outlined.EventNote, contentDescription = "Ekspor tenggat ke kalender", tint = colors.textSecondary)
+                }
                 IconButton(onClick = viewModel::refreshNow, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Segarkan tugas", tint = colors.textSecondary)
                 }
@@ -201,15 +222,16 @@ fun TasksScreen(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    state.errorMessage?.let { msg ->
-                        item(key = "error") { SyncErrorCard(msg, onRetry = viewModel::refreshNow) }
+                    val error = state.errorMessage ?: state.failedVerificationCount.takeIf { it > 0 && !state.isVerifying }
+                        ?.let { "Status $it tugas belum bisa dicek di Moodle, jadi mungkin belum yang terbaru." }
+                    error?.let { msg ->
+                        item(key = "error") { Box(ItemGap) { SyncErrorCard(msg, onRetry = viewModel::refreshNow) } }
                     }
 
                     when {
-                        !state.hasLoaded || (state.isRefreshing && state.totalCount == 0) -> items(4) { SkeletonCard() }
+                        !state.hasLoaded || (state.isRefreshing && state.totalCount == 0) -> items(4) { Box(ItemGap) { SkeletonCard() } }
 
                         state.query.isNotBlank() -> if (state.results.isEmpty()) {
                             item(key = "noMatch") {
@@ -222,8 +244,8 @@ fun TasksScreen(
                                 )
                             }
                         } else {
-                            item(key = "resultHeader") { SectionHeader("${state.results.size} tugas ditemukan") }
-                            item(key = "results") { RowsCard(state.results) { row(it, false) } }
+                            item(key = "resultHeader") { SectionHeader("${state.results.size} tugas ditemukan", modifier = ItemGap) }
+                            taskRows("result", state.results) { row(it, false) }
                         }
 
                         state.courses.isEmpty() -> item(key = "empty") {
@@ -251,7 +273,7 @@ fun TasksScreen(
                                     viewModel.toggleSubmitted(title)
                                 },
                                 row = { row(it, true) },
-                                modifier = Modifier.animateItem(),
+                                modifier = ItemGap.animateItem(),
                             )
                         }
                     }
@@ -264,7 +286,7 @@ fun TasksScreen(
                             }
                         }
                         if (state.showOtherClass) {
-                            item(key = "otherClassTasks") { RowsCard(state.otherClassTasks) { row(it, false) } }
+                            taskRows("other", state.otherClassTasks) { row(it, false) }
                         }
                     }
                 }
@@ -324,11 +346,22 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
     )
 }
 
-/** Baris tugas dalam satu kartu, tanpa pengelompokan mata kuliah. */
-@Composable
-private fun RowsCard(tasks: List<TaskEntity>, row: @Composable (TaskEntity) -> Unit) {
-    WarmCard(modifier = Modifier.fillMaxWidth(), contentPadding = Dp4(0.dp, 4.dp)) {
-        tasks.forEach { task -> key(task.cmid) { row(task) } }
+/** Jarak antar kartu. Bukan `spacedBy`, karena baris hasil cari harus menempel jadi satu kartu. */
+private val ItemGap = Modifier.padding(bottom = 12.dp)
+
+/** Satu kartu berisi banyak tugas; tiap baris item sendiri supaya hanya yang terlihat yang digambar. */
+private fun LazyListScope.taskRows(keyPrefix: String, tasks: List<TaskEntity>, row: @Composable (TaskEntity) -> Unit) {
+    itemsIndexed(tasks, key = { _, task -> "${keyPrefix}_${task.cmid}" }) { index, task ->
+        val top = if (index == 0) 24.dp else 0.dp
+        val bottom = if (index == tasks.lastIndex) 24.dp else 0.dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = if (index == tasks.lastIndex) 12.dp else 0.dp)
+                .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+                .background(PolinemaTheme.colors.surfaceCard)
+                .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == tasks.lastIndex) 4.dp else 0.dp),
+        ) { row(task) }
     }
 }
 

@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.BuildConfig
 import id.polinema.lms.R
+import id.polinema.lms.core.ui.components.BackTopBar
 import id.polinema.lms.core.ui.components.Dp4
 import id.polinema.lms.core.ui.components.WarmCard
 import id.polinema.lms.core.ui.components.rememberHaptics
@@ -65,13 +63,23 @@ private const val REPO_URL = "https://github.com/ibnii/polinema_lms"
 private const val DEVELOPER_NAME = "Ibni Andarta"
 private const val DEVELOPER_URL = "https://github.com/ibnii"
 
-/** Layar "About": identitas aplikasi, versi, cara kerja & privasi, kode sumber, dan lisensi. */
+internal enum class ThirdPartyLicense(val components: String, val licenseName: String, val asset: String) {
+    APACHE(
+        "Kotlin, kotlinx (coroutines, serialization), AndroidX dan Jetpack Compose, Material Icons, OkHttp, Okio, Tink",
+        "Apache License 2.0",
+        "apache-2.0.txt",
+    ),
+    JSOUP("jsoup", "MIT License", "jsoup-MIT.txt"),
+    NUNITO("Font Nunito", "SIL Open Font License 1.1", "nunito-OFL.txt"),
+}
+
+/** Layar "Tentang": identitas aplikasi, versi, cara kerja & privasi, kode sumber, dan lisensi. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val colors = PolinemaTheme.colors
     val context = LocalContext.current
     val haptics = rememberHaptics()
-    var showFontLicense by rememberSaveable { mutableStateOf(false) }
+    var openLicense by rememberSaveable { mutableStateOf<ThirdPartyLicense?>(null) }
 
     val openUrl: (String) -> Unit = { url ->
         haptics.tick()
@@ -83,15 +91,7 @@ fun AboutScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(colors.ground)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Kembali")
-            }
-            Text("About", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-        }
+        BackTopBar(title = "Tentang", onBack = onBack)
 
         Column(
             modifier = Modifier
@@ -167,23 +167,33 @@ fun AboutScreen(onBack: () -> Unit) {
                     trailing = Icons.AutoMirrored.Outlined.OpenInNew,
                     onClick = { openUrl("$REPO_URL/releases") },
                 )
-                HorizontalDivider(color = colors.hairline, modifier = Modifier.padding(start = 64.dp, end = 12.dp))
-                LinkRow(
-                    icon = Icons.Outlined.Description,
-                    title = "Lisensi font Nunito",
-                    subtitle = "SIL Open Font License 1.1",
-                    trailing = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    onClick = {
-                        haptics.tick()
-                        showFontLicense = true
-                    },
-                )
             }
 
-            // Developed by
+            WarmCard {
+                Text("Lisensi pihak ketiga", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                ThirdPartyLicense.entries.forEach { license ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClickLabel = "Baca lisensi") {
+                                haptics.tick()
+                                openLicense = license
+                            }
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Text(license.components, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                        Text(license.licenseName, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    }
+                }
+            }
+
+            // Pengembang
             WarmCard(contentPadding = Dp4(8.dp, 6.dp)) {
                 Text(
-                    "Developed by",
+                    "Pengembang",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textPrimary,
                     modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 2.dp),
@@ -223,15 +233,15 @@ fun AboutScreen(onBack: () -> Unit) {
         }
     }
 
-    if (showFontLicense) {
-        val license = remember {
-            runCatching { context.assets.open("licenses/nunito-OFL.txt").bufferedReader().use { it.readText() } }
+    openLicense?.let { opened ->
+        val license = remember(opened) {
+            runCatching { context.assets.open("licenses/${opened.asset}").bufferedReader().use { it.readText() } }
                 .getOrDefault("Teks lisensi tidak dapat dibaca.")
         }
         AlertDialog(
-            onDismissRequest = { showFontLicense = false },
-            confirmButton = { TextButton(onClick = { showFontLicense = false }) { Text("Tutup") } },
-            title = { Text("Lisensi font Nunito") },
+            onDismissRequest = { openLicense = null },
+            confirmButton = { TextButton(onClick = { openLicense = null }) { Text("Tutup") } },
+            title = { Text(opened.licenseName) },
             text = {
                 Text(
                     license,

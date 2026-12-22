@@ -16,7 +16,7 @@ colors:
   danger-bg: "#FDE5E1"
   draft-amber-fg: "#A75A06"
   draft-amber-bg: "#FEF1CF"
-  submitted-green-fg: "#15803D"
+  submitted-green-fg: "#147B3A"
   submitted-green-bg: "#DDF5E5"
   shadow-warm: "#5B3A1A"
   ground-dark: "#16120E"
@@ -35,14 +35,14 @@ colors:
   draft-amber-bg-dark: "#3D2D10"
   submitted-green-fg-dark: "#7BE3A9"
   submitted-green-bg-dark: "#15372A"
-  course-blue: "#2F6FDE"
+  course-blue: "#2264D7"
   course-indigo: "#5B4BDB"
   course-violet: "#9333C9"
-  course-emerald: "#0E8A5F"
-  course-teal: "#0B7F86"
-  course-amber: "#B45F06"
-  course-rose: "#D03A63"
-  course-coral: "#C8501F"
+  course-emerald: "#0C7B55"
+  course-teal: "#0A767D"
+  course-amber: "#A65806"
+  course-rose: "#C12E56"
+  course-coral: "#B1471B"
   icon-now-amber: "#FFC24D"
 typography:
   display:
@@ -263,7 +263,7 @@ Palet hangat bertumpu pada krem dan cokelat, dengan satu biru elektrik sebagai s
 - **Merah Bahaya** (`danger-fg` / `danger-bg`): terlewat, tenggat < 3 jam (CRITICAL), banner galat, tombol "Keluar dari Akun".
 
 ### Tertiary (identitas mata kuliah)
-Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emerald`, `course-teal`, `course-amber`, `course-rose`, `course-coral`; token warisan `slate` dipetakan ke koral) masing-masing punya pasangan `soft` (siang mis. `#E3EDFF` untuk biru, malam mis. `#1F2C45`) dan varian malam yang lebih terang (mis. biru `#8FB4FF`). Dipakai **hanya** sebagai titik 8dp di `CourseTag` dan sebagai teks + latar lembut di `CourseMonogram` dan petak mata kuliah di halaman Matkul.
+Delapan token MK (`course-blue`, `course-indigo`, `course-violet`, `course-emerald`, `course-teal`, `course-amber`, `course-rose`, `course-coral`; token warisan `slate` dipetakan ke koral) masing-masing punya pasangan `soft` (siang mis. `#E3EDFF` untuk biru, malam mis. `#1F2C45`) dan varian malam yang lebih terang (mis. biru `#8FB4FF`). Semua pasangan `accent` di atas `soft` minimal 4,5:1 (dijaga `ContrastTest`). Dipakai **hanya** sebagai titik 8dp di `CourseTag` dan sebagai teks + latar lembut di `CourseMonogram` dan petak mata kuliah di halaman Matkul.
 
 ### Neutral
 - **Krem Pagi** (`ground`; malam `ground-dark`): latar layar, jendela, dan splash (`@color/ground`) sehingga tidak ada kilatan putih saat start.
@@ -308,7 +308,7 @@ Pilihan tema ketiga di Pengaturan (`ThemeMode.GITHUB_DARK`, `GithubDarkPolinemaC
 
 Satu kolom, edge-to-edge (status bar dan navigation bar transparan). Daftar memakai `LazyColumn` dengan padding 16dp kiri-kanan, 8dp atas, 24dp bawah, dan jarak antar item 12dp. Header layar (`ScreenHeader`) berpadding 20dp kiri, 12dp kanan, 12dp atas, 8dp bawah. Baris chip bergulir horizontal dengan jarak 8dp.
 
-Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul dengan jumlah yang belum beres, field pencarian pil, satu kartu per mata kuliah (tenggat terdekat dulu) dengan pull-to-refresh, lalu baris tugas kelas lain. Saat mencari, kartu diganti satu daftar hasil. Matkul: judul dengan jumlah MK dan label sinkron, lalu petak dua kolom berjarak 8dp urut abjad (layar lebar menambah kolom). Snackbar muncul di bawah tengah dengan padding 12dp.
+Urutan Beranda: nama bulan + segarkan + avatar inisial, minggu ke-N dan panah bulan → kalender selebar layar dengan titik tenggat → panel `surface-card` bersudut atas 28dp berisi tugas tanggal terpilih, "Berikutnya", seksi Terlewat yang bisa dilipat, dan label sinkron. Tugas: judul dengan jumlah yang belum beres, field pencarian pil, satu kartu per mata kuliah (tenggat terdekat dulu) dengan pull-to-refresh, lalu baris tugas kelas lain. Saat mencari, kartu diganti satu daftar hasil. Matkul: judul dengan jumlah MK dan label sinkron, lalu petak dua kolom berjarak 8dp urut abjad (layar lebar menambah kolom). Snackbar muncul di bawah tengah dengan padding 12dp. Hasil cari tetap satu kartu utuh, walau tiap barisnya item sendiri di daftar malas.
 
 Target sentuh minimal 48dp (tombol ikon, header lipat, baris aksi); CTA utama minimal 52dp; baris toggle Pengaturan minimal 56dp.
 
@@ -369,7 +369,7 @@ Bahasa bentuk lunak dan besar. Kartu 24dp (`CardShape`, `Shapes.large`), sheet d
 
 ### Countdown Paling Dekat (signature)
 Kartu `NextUpCard` adalah satu-satunya elemen yang "hidup" (tersedia sebagai komponen, saat ini tidak dipasang di Beranda):
-- **Detak:** `rememberLiveNow` berdetak tiap detik bila tenggat < 48 jam, selain itu tiap menit.
+- **Detak:** hanya hitung mundur besar (`LiveCountdown`, `NextUpCard`) yang berdetak tiap detik bila tenggat < 48 jam. Baris tugas berdetak tepat saat sisa menitnya berganti.
 - **Format:** < 48 jam → `hh:mm:ss` tabular display diikuti "lagi" (body, `text-secondary`); ≥ 48 jam → "N hari M jam". Di bawahnya selalu jam cutoff eksplisit "Tutup <hari, jam WIB>".
 - **Bar sisa waktu:** tinggi 8dp, trek `surface-subtle`, isi = sisa waktu / jendela 7 hari (minimal 2%), beranimasi 360ms.
 - **Nada:** `primary-blue` → `draft-amber-fg` (< 24 jam) → `danger-fg` (< 3 jam / terlewat), transisi warna 360ms; digit dan bar berbagi nada.

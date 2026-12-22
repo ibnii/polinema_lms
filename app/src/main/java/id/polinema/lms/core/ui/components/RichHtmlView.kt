@@ -1,5 +1,6 @@
 package id.polinema.lms.core.ui.components
 
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,13 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,12 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -42,12 +44,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.viewer.AuthenticatedImageLoader
 import id.polinema.lms.core.viewer.HtmlBlock
 import id.polinema.lms.core.viewer.HtmlBlockParser
 import id.polinema.lms.core.viewer.InlineSpan
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val ParsedHtmlCache = LruCache<String, List<HtmlBlock>>(64)
 
 /**
  * Render HTML Moodle (instruksi tugas, `mod/page`, umpan balik) secara native: judul, daftar,
@@ -61,7 +69,10 @@ fun RichHtmlView(
     imageLoader: AuthenticatedImageLoader? = null,
     onOpenLink: (String) -> Unit = {},
 ) {
-    val blocks = remember(html) { HtmlBlockParser.parse(html) }
+    // Parsing Jsoup tidak di main thread; hasilnya diingat supaya menggulir balik tidak berkedip.
+    val blocks by produceState(ParsedHtmlCache.get(html).orEmpty(), html) {
+        value = ParsedHtmlCache.get(html) ?: withContext(Dispatchers.Default) { HtmlBlockParser.parse(html) }.also { ParsedHtmlCache.put(html, it) }
+    }
     val colors = PolinemaTheme.colors
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in blocks) {
@@ -82,9 +93,9 @@ fun RichHtmlView(
                 )
                 is HtmlBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     block.items.forEachIndexed { i, item ->
-                        Row {
+                        Row(Modifier.padding(start = 18.dp * block.levels[i])) {
                             Text(
-                                text = if (block.ordered) "${i + 1}." else "•",
+                                text = block.markers[i],
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
                                 modifier = Modifier.width(24.dp),
@@ -143,7 +154,13 @@ private fun InlineImage(block: HtmlBlock.Image, loader: AuthenticatedImageLoader
             failed = true
             return@LaunchedEffect
         }
-        bitmap = runCatching { loader.load(block.url) }.getOrNull()
+        bitmap = try {
+            loader.load(block.url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         failed = bitmap == null
     }
     val bmp = bitmap
@@ -169,35 +186,43 @@ private fun InlineImage(block: HtmlBlock.Image, loader: AuthenticatedImageLoader
     }
 }
 
-/** Tabel/grid dengan scroll horizontal, dipakai untuk tabel HTML dan pratinjau spreadsheet. */
+/** Tabel HTML dengan scroll horizontal. Lebar kolom mengikuti isi terpanjangnya, sama di semua baris. */
 @Composable
-fun DataGrid(
-    rows: List<List<String>>,
-    hasHeader: Boolean,
-    modifier: Modifier = Modifier,
-    columnLabels: List<String>? = null,
-    rowLabels: Boolean = false,
-) {
+fun DataGrid(rows: List<List<String>>, hasHeader: Boolean, modifier: Modifier = Modifier) {
     val colors = PolinemaTheme.colors
-    val scroll = rememberScrollState()
-    Box(modifier = modifier.horizontalScroll(scroll).border(1.dp, colors.hairline, RoundedCornerShape(6.dp))) {
-        Column {
-            if (columnLabels != null) {
-                Row(Modifier.background(colors.surfaceSubtle)) {
-                    if (rowLabels) GridCell("", header = true)
-                    columnLabels.forEach { GridCell(it, header = true) }
+    val columns = rows.maxOfOrNull { it.size } ?: return
+    Box(modifier = modifier.horizontalScroll(rememberScrollState())) {
+        Layout(
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, colors.hairline, RoundedCornerShape(6.dp)),
+            content = {
+                rows.forEachIndexed { r, row ->
+                    repeat(columns) { c -> GridCell(row.getOrElse(c) { "" }, header = hasHeader && r == 0) }
                 }
+            },
+        ) { cells, _ ->
+            val widths = IntArray(columns) { c ->
+                rows.indices.maxOf { r -> cells[r * columns + c].maxIntrinsicWidth(Constraints.Infinity) }
+                    .coerceIn(MIN_CELL_WIDTH.roundToPx(), MAX_CELL_WIDTH.roundToPx())
             }
-            rows.forEachIndexed { r, row ->
-                val header = hasHeader && r == 0
-                Row(Modifier.background(if (header) colors.surfaceSubtle else colors.surfaceCard)) {
-                    if (rowLabels) GridCell("${r + 1}", header = true)
-                    row.forEach { GridCell(it, header = header) }
+            val heights = IntArray(rows.size) { r -> (0 until columns).maxOf { c -> cells[r * columns + c].minIntrinsicHeight(widths[c]) } }
+            val placed = cells.mapIndexed { i, cell -> cell.measure(Constraints.fixed(widths[i % columns], heights[i / columns])) }
+            layout(widths.sum(), heights.sum()) {
+                var y = 0
+                for (r in rows.indices) {
+                    var x = 0
+                    for (c in 0 until columns) {
+                        placed[r * columns + c].place(x, y)
+                        x += widths[c]
+                    }
+                    y += heights[r]
                 }
             }
         }
     }
 }
+
+private val MIN_CELL_WIDTH = 56.dp
+private val MAX_CELL_WIDTH = 220.dp
 
 @Composable
 private fun GridCell(text: String, header: Boolean) {
@@ -207,9 +232,8 @@ private fun GridCell(text: String, header: Boolean) {
         style = MaterialTheme.typography.bodySmall,
         fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
         color = colors.textPrimary,
-        maxLines = 4,
         modifier = Modifier
-            .widthIn(min = 56.dp, max = 220.dp)
+            .background(if (header) colors.surfaceSubtle else colors.surfaceCard)
             .border(0.5.dp, colors.hairline)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )

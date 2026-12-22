@@ -10,6 +10,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 
@@ -23,7 +26,7 @@ fun SyncErrorCard(message: String, onRetry: () -> Unit) {
                 message,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.dangerFg,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
             TextButton(onClick = onRetry, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
                 Text("Coba lagi", style = MaterialTheme.typography.labelLarge, color = colors.dangerFg)
