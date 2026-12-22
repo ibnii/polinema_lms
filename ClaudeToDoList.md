@@ -43,7 +43,7 @@ dikerjakan dan **sisa batasan** yang masih perlu diverifikasi di perangkat/akun 
 ## 5. In-App File & HTML Viewer Lanjutan ✅
 - **Lokasi:** `core/viewer/*`, `core/ui/components/RichHtmlView.kt`, `feature/viewer/FileViewerScreen.kt`, `feature/courses/*`, `feature/assignment/*`
 - **Selesai:**
-  - PDF in-app (`PdfRenderer`, akses diserialkan, cache LRU, pinch-zoom dua jari + ketuk ganda, render ulang per tingkat zoom, indikator halaman).
+  - PDF in-app (`PdfRenderer`, akses diserialkan): satu kanvas dengan `PdfViewport` (zoom sampai 8x berpusat di jari, geser bebas arah, fling, posisi bertahan saat layar diputar). Halaman utuh selebar layar di-cache LRU; saat di-zoom hanya bagian yang terlihat yang dirender ulang tajam, jadi memori tidak ikut membesar. Ukuran halaman dibaca menyusul di latar. Pegangan gulir cepat untuk dokumen panjang. Belum dicoba di perangkat nyata: kelancaran gestur, ketajaman setelah zoom, dan PDF dengan ukuran halaman campuran.
   - HTML Moodle native: judul, paragraf bergaya, daftar, tabel scroll horizontal, blok kode monospace, kutipan, tautan (Moodle via SSO), gambar inline terautentikasi (host kampus saja; ikon tema diabaikan).
   - Pratinjau `.xlsx` tanpa dependensi (ZIP+XML): shared/inline string, angka, boolean, nilai cache rumus, sel jarang, multi-sheet; batas 1.000×50 & pelindung zip-bomb.
   - Gambar dibuka in-app dengan zoom; jenis lain tetap lewat `ACTION_VIEW` / "Buka dengan aplikasi lain".

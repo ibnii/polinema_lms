@@ -4,27 +4,19 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -50,11 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,12 +51,17 @@ import id.polinema.lms.core.network.UserErrors
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.viewer.BitmapDecoder
 import id.polinema.lms.core.viewer.FileViewerKind
-import id.polinema.lms.core.viewer.PdfDocumentHolder
 import id.polinema.lms.core.viewer.WorkbookData
 import id.polinema.lms.core.viewer.XlsxReader
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal sealed interface Loadable<out T> {
+    data object Loading : Loadable<Nothing>
+    data class Ready<T>(val value: T) : Loadable<T>
+    data class Failed(val message: String) : Loadable<Nothing>
+}
 
 /** Viewer in-app untuk berkas materi/lampiran: PDF, spreadsheet `.xlsx`, dan gambar. */
 @Composable
@@ -123,122 +117,20 @@ fun FileViewerScreen(
 }
 
 @Composable
-private fun Message(text: String) {
+internal fun Message(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(text, color = PolinemaTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
-private fun LoadingBox() {
+internal fun LoadingBox() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = PolinemaTheme.colors.primaryBlue)
     }
 }
 
-// ---------------------------------------------------------------------------------------- PDF
-
-private const val MIN_ZOOM = 1f
-private const val MAX_ZOOM = 6f
-
-@Composable
-private fun PdfViewer(file: File) {
-    val colors = PolinemaTheme.colors
-    val opened by produceState<Loadable<PdfDocumentHolder>>(Loadable.Loading, file) {
-        val holder = PdfDocumentHolder.open(file)
-        value = if (holder == null) Loadable.Failed("PDF tidak dapat dibuka (mungkin terkunci atau rusak).") else Loadable.Ready(holder)
-        awaitDispose { holder?.close() }
-    }
-    val holder = when (val current = opened) {
-        Loadable.Loading -> return LoadingBox()
-        is Loadable.Failed -> return Message(current.message)
-        is Loadable.Ready -> current.value
-    }
-
-    var zoom by remember { mutableFloatStateOf(1f) }
-    val listState = rememberLazyListState()
-    val hScroll = rememberScrollState()
-    val density = LocalDensity.current
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            // Pinch dua jari = zoom; satu jari dibiarkan untuk scroll vertikal/horizontal.
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.count { it.pressed } >= 2) {
-                            val factor = event.calculateZoom()
-                            if (factor != 1f) zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                            event.changes.forEach { it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { zoom = if (zoom > 1.2f) 1f else 2.5f })
-            },
-    ) {
-        val contentWidth = maxWidth * zoom
-        val renderWidthPx = with(density) { contentWidth.roundToPx() }
-        Box(Modifier.fillMaxSize().horizontalScroll(hScroll)) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.width(contentWidth).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(holder.aspectRatios) { index, ratio ->
-                    // Resolusi dibulatkan per 25% zoom agar tidak merender ulang di setiap frame pinch.
-                    val bucketWidth = ((renderWidthPx / maxOf(zoom, 1f)) * (Math.ceil(zoom * 4.0) / 4.0)).toInt()
-                    val page by produceState<Loadable<Bitmap>>(Loadable.Loading, index, bucketWidth) {
-                        value = holder.render(index, bucketWidth)?.let { Loadable.Ready(it) }
-                            ?: Loadable.Failed("Halaman ${index + 1} tidak bisa ditampilkan.")
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(ratio)
-                            .background(colors.surfaceCard)
-                            .border(1.dp, colors.hairline),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when (val current = page) {
-                            is Loadable.Ready -> Image(
-                                bitmap = current.value.asImageBitmap(),
-                                contentDescription = "Halaman ${index + 1}",
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            is Loadable.Failed -> Message(current.message)
-                            Loadable.Loading -> CircularProgressIndicator(color = colors.primaryBlue)
-                        }
-                    }
-                }
-            }
-        }
-        val current = listState.firstVisibleItemIndex + 1
-        Text(
-            text = "$current / ${holder.pageCount}" + if (zoom > 1.01f) " · ${(zoom * 100).toInt()}%" else "",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onPrimaryBlue,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(16.dp)
-                .background(colors.primaryBlue.copy(alpha = 0.85f), MaterialTheme.shapes.small)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-    }
-}
-
 // --------------------------------------------------------------------------------- Spreadsheet
-
-private sealed interface Loadable<out T> {
-    data object Loading : Loadable<Nothing>
-    data class Ready<T>(val value: T) : Loadable<T>
-    data class Failed(val message: String) : Loadable<Nothing>
-}
 
 @Composable
 private fun SpreadsheetViewer(file: File) {
@@ -333,6 +225,9 @@ private fun SheetCell(text: String, width: androidx.compose.ui.unit.Dp, header: 
 }
 
 // ------------------------------------------------------------------------------------- Image
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 6f
 
 @Composable
 private fun ImageViewer(file: File) {
