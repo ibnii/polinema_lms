@@ -58,4 +58,34 @@ class MoodleAssignStatusScraperTest {
         )
         assertEquals(TaskStatus.PENDING, result.status)
     }
+
+    private val viewUrl = "https://lmsslc.polinema.ac.id/mod/assign/view.php?id=58"
+
+    /** Poin 6: halaman yang bukan halaman tugas tidak boleh dianggap "belum dikumpulkan". */
+    @Test
+    fun rejectsPagesThatAreNotAnAssignment() {
+        val pages = mapOf(
+            "login" to """<html><body id="page-login-index"><form action="/login/index.php"></form></body></html>""",
+            "error" to """<html><body id="page-mod-assign-view"><div class="errorbox" data-rel="fatalerror">Invalid course module</div></body></html>""",
+            "kosong" to "",
+            "asing" to "<html><body><p>Pemeliharaan server</p></body></html>",
+        )
+        for ((name, html) in pages) {
+            val thrown = runCatching { MoodleAssignStatusScraper.parseStatus(html, viewUrl, "TI 2G", "58") }.exceptionOrNull()
+            assertTrue("$name: $thrown", thrown is ScraperParseException)
+        }
+    }
+
+    @Test
+    fun assignmentPageWithoutStatusTableIsPending() {
+        val html = """<html><body id="page-mod-assign-view" class="path-mod-assign"><div id="intro">Kerjakan</div></body></html>"""
+        assertEquals(TaskStatus.PENDING, MoodleAssignStatusScraper.parseStatus(html, viewUrl, "TI 2G", "58").status)
+    }
+
+    @Test
+    fun coursePageRestrictedToAnotherClassIsStillWrongClass() {
+        val html = """<html><body id="page-course-view"><li id="module-58">Not available unless: You belong to TI-2A</li></body></html>"""
+        val result = MoodleAssignStatusScraper.parseStatus(html, "https://lmsslc.polinema.ac.id/course/view.php?id=9", "TI 2G", "58")
+        assertTrue(result.isWrongClass)
+    }
 }

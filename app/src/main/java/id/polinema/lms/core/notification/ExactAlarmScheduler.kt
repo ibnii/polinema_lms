@@ -24,6 +24,20 @@ class ExactAlarmScheduler(private val context: Context) {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
     }
 
+    /**
+     * Pasang tepat [reminders]: yang tidak ada lagi dibatalkan, yang sudah terpasang dibiarkan. Sekali
+     * per proses semuanya dipasang ulang, karena alarm hilang saat aplikasi dihentikan paksa.
+     */
+    fun replaceWith(reminders: List<PlannedReminder>) {
+        val wanted = if (canScheduleExact()) reminders.associateBy { entryOf(it) } else emptyMap()
+        val installed = registry().toSet()
+        (installed - wanted.keys).forEach { cancel(it) }
+        for ((entry, reminder) in wanted) {
+            if (entry !in installed || !verifiedThisProcess) schedule(reminder)
+        }
+        verifiedThisProcess = true
+    }
+
     /** @return true bila alarm presisi terpasang. */
     fun schedule(reminder: PlannedReminder): Boolean {
         val am = alarmManager ?: return false
@@ -31,7 +45,7 @@ class ExactAlarmScheduler(private val context: Context) {
         val pi = pendingIntent(reminder.cmid, reminder.offsetMinutes, reminder.logKey, create = true) ?: return false
         return try {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtMs, pi)
-            remember(reminder.cmid, reminder.offsetMinutes, reminder.logKey)
+            remember(entryOf(reminder))
             true
         } catch (_: SecurityException) {
             // Izin dicabut di antara pengecekan & pemasangan: WorkManager tetap menjadi cadangan.
@@ -68,12 +82,15 @@ class ExactAlarmScheduler(private val context: Context) {
         return PendingIntent.getBroadcast(context, alarmId(cmid, offsetMinutes), intent, flags)
     }
 
+    /** [logKey] memuat waktu deadline, jadi entri yang sama berarti alarm di waktu yang sama. */
     private data class Entry(val cmid: String, val offsetMinutes: Int, val logKey: String) {
         fun encode() = "$cmid|$offsetMinutes|$logKey"
     }
 
-    private fun remember(cmid: String, offsetMinutes: Int, logKey: String) {
-        prefs.edit().putStringSet(KEY_REGISTRY, rawRegistry() + Entry(cmid, offsetMinutes, logKey).encode()).apply()
+    private fun entryOf(reminder: PlannedReminder) = Entry(reminder.cmid, reminder.offsetMinutes, reminder.logKey)
+
+    private fun remember(entry: Entry) {
+        prefs.edit().putStringSet(KEY_REGISTRY, rawRegistry() + entry.encode()).apply()
     }
 
     private fun rawRegistry(): Set<String> = prefs.getStringSet(KEY_REGISTRY, emptySet()).orEmpty().toSet()
@@ -86,6 +103,9 @@ class ExactAlarmScheduler(private val context: Context) {
     companion object {
         private const val PREFS = "polinema_exact_alarms"
         private const val KEY_REGISTRY = "registry"
+
+        @Volatile
+        private var verifiedThisProcess = false
 
         fun alarmId(cmid: String, offsetMinutes: Int): Int = "exact_${cmid}_$offsetMinutes".hashCode()
     }

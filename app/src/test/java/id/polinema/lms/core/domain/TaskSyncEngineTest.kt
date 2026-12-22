@@ -5,8 +5,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.polinema.lms.core.database.AppDatabase
+import id.polinema.lms.core.model.CourseSummary
 import id.polinema.lms.core.model.TaskItem
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.scraper.VerifiedTaskStatus
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -49,8 +51,8 @@ class TaskSyncEngineTest {
             fetchTasks = { listOf(t1, t2) to "TI 2G" },
             fetchCourses = { emptyList() },
             verifyTask = { cmid, _ ->
-                if (cmid == "101") id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, false)
-                else id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, true)
+                if (cmid == "101") VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+                else VerifiedTaskStatus(TaskStatus.PENDING, null, true)
             },
         )
 
@@ -73,8 +75,8 @@ class TaskSyncEngineTest {
             fetchCourses = { emptyList() },
             verifyTask = { cmid, _ ->
                 when (cmid) {
-                    "103" -> id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
-                    else -> id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = false)
+                    "103" -> VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
+                    else -> VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = false)
                 }
             },
         )
@@ -108,8 +110,8 @@ class TaskSyncEngineTest {
             fetchTasks = { remote to "TI 2G" },
             fetchCourses = { emptyList() },
             verifyTask = { cmid, _ ->
-                if (cmid == "102") id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
-                else id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.DRAFT, "draft.pdf", isWrongClass = false)
+                if (cmid == "102") VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
+                else VerifiedTaskStatus(TaskStatus.DRAFT, "draft.pdf", isWrongClass = false)
             },
         )
 
@@ -145,7 +147,7 @@ class TaskSyncEngineTest {
                 try {
                     kotlinx.coroutines.delay(50)
                     if (cmid == "203" && n == 1) throw java.net.SocketTimeoutException("timeout")
-                    id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.SUBMITTED, "ok.pdf", false)
+                    VerifiedTaskStatus(TaskStatus.SUBMITTED, "ok.pdf", false)
                 } finally {
                     active.decrementAndGet()
                 }
@@ -176,7 +178,7 @@ class TaskSyncEngineTest {
             fetchCourses = { emptyList() },
             verifyTask = { _, _ ->
                 calls++
-                id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
+                VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = true)
             },
         )
         engine.syncTasks(nowMs = 1_000L)
@@ -205,7 +207,7 @@ class TaskSyncEngineTest {
                     blocked.incrementAndGet()
                     kotlinx.coroutines.awaitCancellation()
                 }
-                id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.SUBMITTED, null, false)
+                VerifiedTaskStatus(TaskStatus.SUBMITTED, null, false)
             },
             limiter = AdaptiveConcurrencyLimiter(initialPermits = 4, minSpacingMs = 0),
         )
@@ -227,7 +229,7 @@ class TaskSyncEngineTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val engine = engineWith({ listOf(sampleTask("501", TaskStatus.PENDING, isWrongClass = false)) }) {
             gate.await()
-            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.SUBMITTED, null, false)
+            VerifiedTaskStatus(TaskStatus.SUBMITTED, null, false)
         }
         val firstReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         val secondReady = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -253,7 +255,7 @@ class TaskSyncEngineTest {
         var block = false
         val engine = engineWith({ remote }) {
             if (block) kotlinx.coroutines.awaitCancellation()
-            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+            VerifiedTaskStatus(TaskStatus.PENDING, null, false)
         }
         engine.syncTasks(nowMs = 1_000L)
         remote = remote + sampleTask("602", TaskStatus.PENDING, isWrongClass = false)
@@ -273,7 +275,7 @@ class TaskSyncEngineTest {
         var calls = 0
         val engine = engineWith({ listOf(sampleTask("701", TaskStatus.PENDING, isWrongClass = false)) }) {
             calls++
-            id.polinema.lms.core.scraper.VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+            VerifiedTaskStatus(TaskStatus.PENDING, null, false)
         }
         engine.syncTasks(nowMs = 1_000L)
         engine.syncTasks(nowMs = 2_000L)
@@ -297,7 +299,7 @@ class TaskSyncEngineTest {
             // Hanya selesai bila pengambilan tugas sudah dimulai (tidak berurutan).
             fetchCourses = {
                 tasksStarted.await()
-                listOf(id.polinema.lms.core.model.CourseSummary(id = "9", title = "Basis Data", rawTitle = "Basis Data", classCode = null, url = "", colorToken = "blue"))
+                listOf(CourseSummary(id = "9", title = "Basis Data", rawTitle = "Basis Data", classCode = null, url = "", colorToken = "blue"))
             },
             verifyTask = { _, _ -> error("tidak dipanggil") },
         )
@@ -308,7 +310,7 @@ class TaskSyncEngineTest {
 
     private fun engineWith(
         tasks: () -> List<TaskItem>,
-        verify: suspend (String) -> id.polinema.lms.core.scraper.VerifiedTaskStatus,
+        verify: suspend (String) -> VerifiedTaskStatus,
     ) = TaskSyncEngine(
         taskDao = db.taskDao(),
         courseDao = db.courseDao(),
@@ -331,10 +333,170 @@ class TaskSyncEngineTest {
         deadlineRaw = "25 Desember 2026 23:59",
         deadlineEpochMs = 1_798_217_940_000L,
         status = status,
-        initialStatus = status,
         submissionInfo = null,
         url = "https://lmsslc.polinema.ac.id/mod/assign/view.php?id=$cmid",
         isWrongClass = isWrongClass,
         verified = false,
     )
+
+    /** Poin 90: tugas mendesak didahulukan di atas tumpukan tugas lama yang terlewat. */
+    @Test
+    fun urgentTaskIsVerifiedBeforeOldOverdueOnes() = runTest {
+        val now = 1_798_000_000_000L
+        val hour = 3_600_000L
+        val day = 24 * hour
+        val overdue = (1..12).map { sampleTask("80$it", TaskStatus.PENDING, false).copy(deadlineEpochMs = now - it * day) }
+        val urgent = sampleTask("900", TaskStatus.PENDING, false).copy(deadlineEpochMs = now + hour)
+        val verified = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val engine = engineWith({ overdue + urgent }) {
+            verified += it
+            VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+        }
+        engine.syncTasks(verifyLimit = 0, nowMs = now - 1)
+        engine.syncTasks(verifyLimit = 3, nowMs = now, forceVerify = true)
+        assertEquals(listOf("900", "801", "802"), verified.toList())
+    }
+
+    @Test
+    fun longOverdueTasksAreCheckedOncePerDay() = runTest {
+        val now = 1_798_000_000_000L
+        val hour = 3_600_000L
+        var calls = 0
+        val engine = engineWith({ listOf(sampleTask("950", TaskStatus.PENDING, false).copy(deadlineEpochMs = now - 10 * 24 * hour)) }) {
+            calls++
+            VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+        }
+        engine.syncTasks(nowMs = now)
+        engine.syncTasks(nowMs = now + 2 * hour)
+        assertEquals(1, calls)
+        engine.syncTasks(nowMs = now + 25 * hour)
+        assertEquals(2, calls)
+    }
+
+    private val day = 24 * 3_600_000L
+    private val base = 1_798_000_000_000L
+
+    /** Poin 7: hilang dari 3 sinkron sukses dan minimal 24 jam → diarsipkan, muncul lagi → kembali. */
+    @Test
+    fun withdrawnTaskIsArchivedOnlyAfterThreeSyncsAndADay() = runTest {
+        val keep = sampleTask("1", TaskStatus.PENDING, false)
+        val gone = sampleTask("2", TaskStatus.PENDING, false)
+        var remote = listOf(keep, gone)
+        val engine = engineWith({ remote }) { VerifiedTaskStatus(TaskStatus.PENDING, null, false) }
+        suspend fun active() = db.taskDao().getActiveOnce().map { it.cmid }.sorted()
+        engine.syncTasks(nowMs = base)
+        remote = listOf(keep)
+        engine.syncTasks(nowMs = base + 1_000)
+        engine.syncTasks(nowMs = base + 2_000)
+        engine.syncTasks(nowMs = base + 3_000) // sudah 3 kali, tetapi belum 24 jam
+        assertEquals(listOf("1", "2"), active())
+        engine.syncTasks(nowMs = base + day + 1_000)
+        assertEquals(listOf("1"), active())
+        remote = listOf(keep, gone)
+        val back = engine.syncTasks(nowMs = base + day + 2_000)
+        assertEquals(listOf("1", "2"), active())
+        assertTrue(back.newTasks.isEmpty())
+    }
+
+    @Test
+    fun emptyOrInterruptedAbsenceDoesNotArchive() = runTest {
+        val a = sampleTask("1", TaskStatus.PENDING, false)
+        val b = sampleTask("2", TaskStatus.PENDING, false)
+        var remote = listOf(a, b)
+        val engine = engineWith({ remote }) { VerifiedTaskStatus(TaskStatus.PENDING, null, false) }
+        engine.syncTasks(nowMs = base)
+        remote = emptyList()
+        (1..4).forEach { engine.syncTasks(nowMs = base + it * day) }
+        assertEquals(2, db.taskDao().getActiveOnce().size)
+        remote = listOf(a)
+        engine.syncTasks(nowMs = base + 5 * day)
+        engine.syncTasks(nowMs = base + 6 * day)
+        remote = listOf(a, b) // muncul lagi: hitungan mulai dari nol
+        engine.syncTasks(nowMs = base + 7 * day)
+        remote = listOf(a)
+        engine.syncTasks(nowMs = base + 8 * day)
+        assertEquals(2, db.taskDao().getActiveOnce().size)
+    }
+
+    @Test
+    fun coursesMissingFromSpadaAreArchivedToo() = runTest {
+        fun course(id: String) = CourseSummary(id, "MK $id", "MK $id", null, "", "blue")
+        var remote = listOf(course("1"), course("2"))
+        val engine = TaskSyncEngine(
+            db.taskDao(), db.courseDao(), db.notificationLogDao(), db.syncMetaDao(),
+            fetchTasks = { emptyList<TaskItem>() to null }, fetchCourses = { remote }, verifyTask = { _, _ -> error("-") },
+        )
+        engine.syncTasks(nowMs = base)
+        remote = listOf(course("1"))
+        (0..2).forEach { engine.syncTasks(nowMs = base + it * day + 1_000) }
+        assertEquals(listOf("1"), db.courseDao().getActiveOnce().map { it.id })
+    }
+
+    /** Poin 8 */
+    @Test
+    fun submittedTaskIsRecheckedDailyUntilItsDeadline() = runTest {
+        var moodle = TaskStatus.SUBMITTED
+        var calls = 0
+        val remote = sampleTask("1", TaskStatus.SUBMITTED, false).copy(deadlineEpochMs = base + 5 * day)
+        val engine = engineWith({ listOf(remote) }) {
+            calls++
+            VerifiedTaskStatus(moodle, null, false)
+        }
+        engine.syncTasks(nowMs = base)
+        assertEquals(1, calls)
+        engine.syncTasks(nowMs = base + day / 2)
+        assertEquals(1, calls)
+
+        moodle = TaskStatus.DRAFT // dosen mengembalikan ke draft, SPADA masih menulis terkumpul
+        engine.syncTasks(nowMs = base + day)
+        assertEquals(TaskStatus.DRAFT, db.taskDao().getByCmid("1")?.status)
+        engine.syncTasks(nowMs = base + day + 1_000)
+        assertEquals(TaskStatus.DRAFT, db.taskDao().getByCmid("1")?.status)
+
+        moodle = TaskStatus.SUBMITTED
+        engine.syncTasks(nowMs = base + day + 2_000, forceVerify = true)
+        assertEquals(TaskStatus.SUBMITTED, db.taskDao().getByCmid("1")?.status)
+
+        calls = 0
+        engine.syncTasks(nowMs = base + 6 * day) // deadline lewat: tidak perlu dicek lagi
+        assertEquals(0, calls)
+    }
+
+    /** Poin 10: aplikasi mati setelah tugas tersimpan tetapi sebelum diberitahukan. */
+    @Test
+    fun newTaskSurvivesProcessDeathBeforeNotification() = runTest {
+        var remote = listOf(sampleTask("1", TaskStatus.PENDING, false))
+        val verify: suspend (String) -> VerifiedTaskStatus =
+            { VerifiedTaskStatus(TaskStatus.PENDING, null, false) }
+        engineWith({ remote }, verify).syncTasks(nowMs = base)
+        remote = remote + sampleTask("2", TaskStatus.PENDING, false)
+        runCatching { engineWith({ remote }, verify).syncTasks(nowMs = base + 1_000, onTasksReady = { error("proses mati") }) }
+        assertEquals(listOf("2"), engineWith({ remote }, verify).syncTasks(nowMs = base + 2_000).newTasks.map { it.cmid })
+    }
+
+    /** Poin 95 */
+    @Test
+    fun reportsVerificationProgressAndFailures() = runTest {
+        val engine = engineWith({ listOf(sampleTask("1", TaskStatus.PENDING, false), sampleTask("2", TaskStatus.PENDING, false)) }) {
+            assertTrue(running())
+            if (it == "2") error("gagal")
+            VerifiedTaskStatus(TaskStatus.PENDING, null, false)
+        }
+        running = { engine.verification.value.isRunning }
+        engine.syncTasks(nowMs = base)
+        assertEquals(VerificationProgress(isRunning = false, failedCount = 1), engine.verification.value)
+    }
+
+    private var running: () -> Boolean = { false }
+
+    /** Pengecekan latar yang sudah berjalan tidak boleh menimpa hasil kirim yang lebih baru. */
+    @Test
+    fun olderCheckDoesNotOverwriteANewerSubmission() = runTest {
+        val engine = engineWith({ listOf(sampleTask("1", TaskStatus.PENDING, false)) }) {
+            db.taskDao().updateVerification("1", TaskStatus.SUBMITTED, "a.pdf", isWrongClass = false, verified = true, verifiedAt = base + 5_000)
+            VerifiedTaskStatus(TaskStatus.DRAFT, null, false)
+        }
+        engine.syncTasks(nowMs = base)
+        assertEquals(TaskStatus.SUBMITTED, db.taskDao().getByCmid("1")?.status)
+    }
 }

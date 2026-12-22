@@ -2,7 +2,7 @@ package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.model.TaskStatus
 import id.polinema.lms.core.model.UserProfile
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -86,7 +86,7 @@ class SpadaScraperTest {
 
             val spadaUrl = spadaServer.url("/spada/").toString()
             val spadaHost = spadaServer.url("/").host
-            val jar = PersistentCookieJar(allowedHosts = setOf(spadaHost, "127.0.0.1", "localhost"))
+            val jar = CampusCookieJar(allowedHosts = setOf(spadaHost, "127.0.0.1", "localhost"))
             jar.seedHostCookie(spadaHost, "POLIMASPADA=stale")
             val scraper = SpadaScraper(
                 client = PolinemaHttpClient(jar, retryInterceptor = null),
@@ -117,7 +117,7 @@ class SpadaScraperTest {
             spadaServer.enqueue(MockResponse().setResponseCode(502).setBody("<title>502 Bad Gateway</title>"))
             spadaServer.enqueue(MockResponse().setResponseCode(502).setBody("<title>502 Bad Gateway</title>"))
 
-            val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+            val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
             val scraper = SpadaScraper(
                 client = PolinemaHttpClient(jar, retryInterceptor = null),
                 spadaBaseUrl = spadaServer.url("/spada/").toString(),

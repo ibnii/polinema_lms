@@ -1,9 +1,7 @@
 package id.polinema.lms.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import id.polinema.lms.BuildConfig
 import android.util.Log
+import id.polinema.lms.BuildConfig
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.model.CourseSummary
@@ -12,7 +10,14 @@ import id.polinema.lms.core.model.TaskStatus
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.network.HttpResponseData
 import id.polinema.lms.core.network.PolinemaHttpClient
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,10 +26,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
-import java.net.URLDecoder
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.util.Locale
 
 data class EstablishedCookies(
     val spadaCookie: String,
@@ -77,10 +78,12 @@ class SpadaScraper(
         // gotourl memasang cookie SESSIONKEY/SESSIONSIAK lalu membalas redirect JS ke Moodle.
         client.followSoftRedirects(client.get("${spadaBaseUrl}?gotourl=$encodedMoodle"))
 
-        var moodleUserName: String? = null
-        runCatching {
-            val moodleRes = client.followSoftRedirects(client.get(moodleBaseUrl))
-            moodleUserName = extractMoodleUserName(moodleRes.body)
+        val moodleUserName = try {
+            extractMoodleUserName(client.followSoftRedirects(client.get(moodleBaseUrl)).body)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // nama hanya pelengkap; sesinya sudah terbentuk
         }
 
         val spadaCookie = client.cookieJar.exportHeaderForHost(
@@ -164,15 +167,18 @@ class SpadaScraper(
         return res.body
     }
 
-    fun resolveGatewaySsoUrl(moodleTargetUrl: String): String {
-        val once = URLEncoder.encode(moodleTargetUrl, StandardCharsets.UTF_8.name())
-        val twice = URLEncoder.encode(once, StandardCharsets.UTF_8.name())
-        return "${spadaBaseUrl}?gotourl=$twice"
-    }
+    fun resolveGatewaySsoUrl(moodleTargetUrl: String): String = gatewayUrl(moodleTargetUrl, spadaBaseUrl)
 
     companion object {
         const val SPADA_BASE_URL = "https://slc.polinema.ac.id/spada/"
         const val MOODLE_BASE_URL = "https://lmsslc.polinema.ac.id/"
+
+        /** Buka halaman Moodle lewat SPADA supaya browser ikut masuk. */
+        fun gatewayUrl(moodleTargetUrl: String, spadaBaseUrl: String = SPADA_BASE_URL): String {
+            val once = URLEncoder.encode(moodleTargetUrl, StandardCharsets.UTF_8.name())
+            val twice = URLEncoder.encode(once, StandardCharsets.UTF_8.name())
+            return "${spadaBaseUrl}?gotourl=$twice"
+        }
 
         /**
          * Nama lengkap pengguna dari halaman Moodle yang sudah login (menu pengguna `.usertext`,
@@ -321,10 +327,9 @@ class SpadaScraper(
                             course = courseName,
                             meeting = meetingName,
                             title = title,
-                            deadlineRaw = deadlineRaw.ifBlank { "Tidak ada batas waktu" },
+                            deadlineRaw = deadlineRaw.ifBlank { DateUtils.NO_DEADLINE_RAW },
                             deadlineEpochMs = deadlineEpochMs,
                             status = status,
-                            initialStatus = status,
                             submissionInfo = submissionInfo,
                             url = url,
                             isWrongClass = false,

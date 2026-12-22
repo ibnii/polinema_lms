@@ -81,4 +81,38 @@ class AppDatabaseTest {
         db.notificationLogDao().markSent(NotificationLogEntity("new_101", "101", "NEW_TASK", 100L))
         assertTrue(db.notificationLogDao().hasSent("new_101"))
     }
+
+    /** Poin 63: buka database buatan tiap versi lama, jalankan migrasinya, dan pastikan isinya utuh. */
+    @Test
+    fun everyOldSchemaMigratesToTheCurrentVersion() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val schemaDir = java.io.File("schemas/${AppDatabase::class.java.name}")
+        val versions = schemaDir.listFiles().orEmpty().mapNotNull { it.nameWithoutExtension.toIntOrNull() }.sorted()
+        assertEquals((1..versions.last()).toList(), versions)
+        for (version in versions.dropLast(1)) {
+            val name = "migrasi_$version.db"
+            val schema = org.json.JSONObject(java.io.File(schemaDir, "$version.json").readText()).getJSONObject("database")
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val entity = entities.getJSONObject(i)
+                    old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                }
+                val setup = schema.getJSONArray("setupQueries")
+                for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+                old.execSQL(
+                    "INSERT INTO tasks (cmid, courseTitle, meetingTitle, title, deadlineRaw, status, url, isWrongClass, verified, firstSeenAt, lastSyncedAt) " +
+                        "VALUES ('7', 'MK', 'P1', 'Tugas lama', '-', 'DRAFT', 'u', 0, 1, 5, 6)",
+                )
+                old.version = version
+            }
+            val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            val task = migrated.taskDao().getActiveOnce().single()
+            assertEquals("versi $version", "Tugas lama", task.title)
+            assertEquals(TaskStatus.DRAFT, task.status)
+            assertEquals(5L, task.firstSeenAt)
+            assertFalse(task.isArchived)
+            migrated.close()
+        }
+    }
 }

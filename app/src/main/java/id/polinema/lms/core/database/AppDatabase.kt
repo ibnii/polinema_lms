@@ -11,10 +11,11 @@ import id.polinema.lms.core.model.TaskStatus
 
 class LmsTypeConverters {
     @TypeConverter
-    fun fromTaskStatus(status: TaskStatus): String = status.name
+    fun fromTaskStatus(status: TaskStatus?): String? = status?.name
 
     @TypeConverter
-    fun toTaskStatus(raw: String): TaskStatus = runCatching { TaskStatus.valueOf(raw) }.getOrDefault(TaskStatus.PENDING)
+    fun toTaskStatus(raw: String?): TaskStatus? =
+        raw?.let { runCatching { TaskStatus.valueOf(it) }.getOrDefault(TaskStatus.PENDING) }
 }
 
 @Database(
@@ -26,8 +27,8 @@ class LmsTypeConverters {
         SyncMetaEntity::class,
         PageCacheEntity::class,
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true,
 )
 @TypeConverters(LmsTypeConverters::class)

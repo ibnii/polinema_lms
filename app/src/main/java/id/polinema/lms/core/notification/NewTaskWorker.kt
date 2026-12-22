@@ -30,12 +30,7 @@ class NewTaskWorker(
         if (SyncBackoffPolicy.shouldSkip(failures, lastFailAt, now)) return Result.success()
 
         return try {
-            val summary = provider.taskSyncEngine().syncTasks(verifyLimit = 6)
-            if (summary.newTasks.isNotEmpty()) {
-                NotificationHelper(applicationContext).notifyNewTasks(summary.newTasks)
-            }
-            val allTasks = provider.database().taskDao().getAllOnce()
-            provider.deadlineScheduler().rescheduleAll(allTasks, sessionStore.getReminderOffsetsMinutes())
+            provider.taskSyncRunner().sync(verifyLimit = 6)
             if (failures > 0) meta.putValue(SyncBackoffPolicy.KEY_FAIL_COUNT, "0", now)
             Result.success()
         } catch (e: CancellationException) {
@@ -46,10 +41,12 @@ class NewTaskWorker(
                 // yang menentukan, bukan retry cepat yang menguras baterai.
                 meta.putValue(SyncBackoffPolicy.KEY_FAIL_COUNT, (failures + 1).toString(), now)
                 meta.putValue(SyncBackoffPolicy.KEY_LAST_FAIL_AT, now.toString(), now)
+                SyncHealth.notifyIfStuck(meta, NotificationHelper(applicationContext), now)
                 Result.success()
             } else if (runAttemptCount < MAX_ATTEMPTS) {
                 Result.retry()
             } else {
+                SyncHealth.notifyIfStuck(meta, NotificationHelper(applicationContext), now)
                 Result.success()
             }
         }

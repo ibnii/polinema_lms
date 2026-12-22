@@ -22,18 +22,22 @@ object DateUtils {
     private val CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm 'WIB'", Locale.forLanguageTag("id-ID"))
     private val DAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.forLanguageTag("id-ID"))
 
+    private val DATE_TIME_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm 'WIB'", Locale.forLanguageTag("id-ID"))
+
     private val MONTH_MAP = mapOf(
         "januari" to 1, "january" to 1, "jan" to 1,
-        "februari" to 2, "february" to 2, "feb" to 2,
+        "februari" to 2, "february" to 2, "feb" to 2, "pebruari" to 2, "peb" to 2,
         "maret" to 3, "march" to 3, "mar" to 3,
         "april" to 4, "apr" to 4,
         "mei" to 5, "may" to 5,
         "juni" to 6, "june" to 6, "jun" to 6,
         "juli" to 7, "july" to 7, "jul" to 7,
         "agustus" to 8, "august" to 8, "agu" to 8, "aug" to 8,
-        "september" to 9, "sep" to 9,
+        "agt" to 8, "ags" to 8, "agust" to 8, "agus" to 8,
+        "september" to 9, "sep" to 9, "sept" to 9,
         "oktober" to 10, "october" to 10, "okt" to 10, "oct" to 10,
-        "november" to 11, "nov" to 11,
+        "november" to 11, "nov" to 11, "nopember" to 11, "nop" to 11,
         "desember" to 12, "december" to 12, "des" to 12, "dec" to 12,
     )
 
@@ -74,6 +78,10 @@ object DateUtils {
     fun formatClockWib(epochMs: Long): String {
         return Instant.ofEpochMilli(epochMs).atZone(WIB_ZONE).format(CLOCK_FORMATTER)
     }
+
+    /** "5 Des 2026, 14:05 WIB", tidak bergantung pada zona waktu HP. */
+    fun formatDateTimeWib(epochMs: Long): String =
+        Instant.ofEpochMilli(epochMs).atZone(WIB_ZONE).format(DATE_TIME_FORMATTER)
 
     fun formatDeadlineDayAndClock(epochMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
         if (epochMs == null) return "Tanpa batas waktu"
@@ -148,6 +156,16 @@ object DateUtils {
             else -> "${diffMin / (24 * 60)} hari lalu"
         }
     }
+
+    /** Isi `deadlineRaw` bila SPADA tidak memberi batas waktu. */
+    const val NO_DEADLINE_RAW = "Tidak ada batas waktu"
+
+    /**
+     * Teks batas waktu asli yang tidak bisa dibaca sebagai tanggal, atau null bila terbaca / memang
+     * tidak ada. Tugas seperti ini tidak punya pengingat, jadi layar harus memberi tahu.
+     */
+    fun unreadableDeadline(raw: String?, epochMs: Long?): String? =
+        raw?.trim()?.takeIf { epochMs == null && it != NO_DEADLINE_RAW && it.any(Char::isLetterOrDigit) }
 
     fun currentTimeWib(nowMs: Long = System.currentTimeMillis()): ZonedDateTime {
         return Instant.ofEpochMilli(nowMs).atZone(WIB_ZONE)

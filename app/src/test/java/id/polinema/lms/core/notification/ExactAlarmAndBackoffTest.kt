@@ -48,7 +48,7 @@ class ExactAlarmAndBackoffTest {
         val deadline = 10L * 60 * 60_000
         val planned = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.DRAFT, deadline)), setOf(360, 60, 30), now)
         assertEquals(listOf(360, 60, 30), planned.map { it.offsetMinutes })
-        assertEquals(listOf("due_1_6h", "due_1_1h", "due_1_30m"), planned.map { it.logKey })
+        assertEquals(listOf("due_1_6h", "due_1_1h", "due_1_30m"), planned.map { it.logKey.substringBeforeLast("_") })
         // Tidak ada pengingat tambahan otomatis di luar pilihan pengguna.
         val onlyHour = DeadlineReminderScheduler.computeReminders(listOf(task("1", TaskStatus.PENDING, deadline)), setOf(60), now)
         assertEquals(listOf(60), onlyHour.map { it.offsetMinutes })

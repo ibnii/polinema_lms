@@ -5,6 +5,18 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import id.polinema.lms.core.model.TaskStatus
 
+/**
+ * Tugas atau matkul yang tidak ada lagi di SPADA diarsipkan setelah hilang dari [MIN_COUNT] sinkron
+ * sukses berturut-turut dan minimal [MIN_DURATION_MS], karena respons SPADA kadang tidak lengkap.
+ */
+object MissingFromSpada {
+    const val MIN_COUNT = 3
+    const val MIN_DURATION_MS = 24L * 60 * 60 * 1000
+
+    fun shouldArchive(count: Int, sinceMs: Long, nowMs: Long): Boolean =
+        count >= MIN_COUNT && nowMs - sinceMs >= MIN_DURATION_MS
+}
+
 @Entity(tableName = "courses")
 data class CourseEntity(
     @PrimaryKey val id: String,
@@ -15,6 +27,10 @@ data class CourseEntity(
     /** Sisa fitur sematan yang sudah dihapus; kolomnya dibiarkan supaya skema tidak perlu migrasi. */
     val isPinned: Boolean = false,
     val updatedAt: Long,
+    /** Lihat [MissingFromSpada]. */
+    @ColumnInfo(defaultValue = "0") val missingCount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val missingSince: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val isArchived: Boolean = false,
 )
 
 @Entity(tableName = "tasks")
@@ -35,6 +51,13 @@ data class TaskEntity(
     val lastSyncedAt: Long,
     /** Terakhir kali statusnya dicek ke Moodle; 0 = belum pernah. */
     @ColumnInfo(defaultValue = "0") val verifiedAt: Long = 0L,
+    /** Status terakhir menurut SPADA, terpisah dari [status] yang bisa berasal dari Moodle. */
+    val spadaStatus: TaskStatus? = null,
+    /** Lihat [MissingFromSpada]. */
+    @ColumnInfo(defaultValue = "0") val missingCount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val missingSince: Long = 0L,
+    /** Sudah ditarik dari SPADA: tidak tampil dan tidak diingatkan, tetapi bisa kembali. */
+    @ColumnInfo(defaultValue = "0") val isArchived: Boolean = false,
 )
 
 @Entity(tableName = "meetings")

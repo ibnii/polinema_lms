@@ -21,7 +21,15 @@ data class PlannedReminder(
     val thresholdHours: Int get() = offsetMinutes / 60
     private val suffix: String get() = if (offsetMinutes % 60 == 0) "${thresholdHours}h" else "${offsetMinutes}m"
     val uniqueWorkName: String get() = "deadline_${cmid}_$suffix"
-    val logKey: String get() = "due_${cmid}_$suffix"
+
+    /** Memuat waktu deadline: bila dosen mengundurnya, pengingat untuk deadline baru tetap tampil. */
+    val logKey: String get() = "${legacyLogKey}_${(triggerAtMs + offsetMinutes * 60_000L) / 1_000}"
+
+    /** Kunci catatan sebelum versi ini. */
+    val legacyLogKey: String get() = "due_${cmid}_$suffix"
+
+    /** Penanda di WorkManager: pekerjaan dengan penanda yang sama tidak perlu dibuat ulang. */
+    val workTag: String get() = "at_${uniqueWorkName}_$triggerAtMs"
 
     /** Pengingat menit-menit terakhir yang layak memakai alarm presisi. */
     val isLastCall: Boolean get() = offsetMinutes <= 60
@@ -34,19 +42,37 @@ data class PlannedReminder(
  *    `SCHEDULE_EXACT_ALARM` tersedia. Notifikasi ganda dicegah [DeadlineNotifier] lewat log.
  */
 class DeadlineReminderScheduler(
-    private val context: Context,
+    internal val context: Context,
     private val exactAlarms: ExactAlarmScheduler = ExactAlarmScheduler(context),
 ) {
 
-    fun rescheduleAll(tasks: List<TaskEntity>, offsetsMinutes: Set<Int>, nowMs: Long = System.currentTimeMillis()) {
+    /**
+     * Samakan pengingat yang terpasang dengan [tasks]; yang tidak berubah dibiarkan. Membaca
+     * WorkManager secara sinkron, jadi jangan dipanggil dari main thread.
+     */
+    fun rescheduleAll(
+        tasks: List<TaskEntity>,
+        offsetsMinutes: Set<Int>,
+        nowMs: Long = System.currentTimeMillis(),
+        force: Boolean = false,
+    ) {
         val wm = WorkManager.getInstance(context)
-        cancelAll()
+        if (force) cancelAll()
 
-        val exactAllowed = exactAlarms.canScheduleExact()
         val planned = computeReminders(tasks, offsetsMinutes, nowMs)
-        for (item in planned) {
-            if (exactAllowed && item.isLastCall) exactAlarms.schedule(item)
+        exactAlarms.replaceWith(planned.filter { it.isLastCall })
 
+        val wanted = planned.mapTo(HashSet()) { it.workTag }
+        val installed = HashSet<String>()
+        if (!force) {
+            for (info in wm.getWorkInfosByTag(TAG_DEADLINE).get()) {
+                if (info.state.isFinished) continue
+                val tag = info.tags.firstOrNull { it in wanted }
+                if (tag == null) wm.cancelWorkById(info.id) else installed += tag
+            }
+        }
+        for (item in planned) {
+            if (item.workTag in installed) continue
             val input = Data.Builder()
                 .putString(DeadlineAlarmWorker.KEY_CMID, item.cmid)
                 .putInt(DeadlineAlarmWorker.KEY_MINUTES_LEFT, item.offsetMinutes)
@@ -58,6 +84,7 @@ class DeadlineReminderScheduler(
                 .setInputData(input)
                 .addTag(TAG_DEADLINE)
                 .addTag("task_${item.cmid}")
+                .addTag(item.workTag)
                 .build()
 
             wm.enqueueUniqueWork(item.uniqueWorkName, ExistingWorkPolicy.REPLACE, request)
@@ -67,6 +94,13 @@ class DeadlineReminderScheduler(
     fun cancelForTask(cmid: String) {
         WorkManager.getInstance(context).cancelAllWorkByTag("task_$cmid")
         exactAlarms.cancelForTask(cmid)
+        NotificationHelper(context).cancelDeadline(cmid)
+    }
+
+    /** Untuk logout: termasuk yang ditunda pengguna. */
+    fun cancelEverything() {
+        cancelAll()
+        WorkManager.getInstance(context).cancelAllWorkByTag(DeadlineSnooze.TAG)
     }
 
     fun cancelAll() {
@@ -81,7 +115,19 @@ class DeadlineReminderScheduler(
             tasks: List<TaskEntity>,
             offsetsMinutes: Set<Int>,
             nowMs: Long = System.currentTimeMillis(),
-        ): List<PlannedReminder> {
+        ): List<PlannedReminder> = allReminders(tasks, offsetsMinutes, nowMs).filter { it.delayMs > 0L }
+
+        /**
+         * Pengingat yang waktunya sudah lewat sementara deadline-nya belum. Tugas yang baru terlihat
+         * setelah waktu pengingatnya tidak termasuk: itu tidak pernah terlewat.
+         */
+        fun computeMissed(tasks: List<TaskEntity>, offsetsMinutes: Set<Int>, nowMs: Long): List<PlannedReminder> {
+            val firstSeen = tasks.associate { it.cmid to it.firstSeenAt }
+            return allReminders(tasks, offsetsMinutes, nowMs)
+                .filter { it.delayMs <= 0L && it.triggerAtMs > (firstSeen[it.cmid] ?: 0L) }
+        }
+
+        private fun allReminders(tasks: List<TaskEntity>, offsetsMinutes: Set<Int>, nowMs: Long): List<PlannedReminder> {
             val offsets = offsetsMinutes.filter { it > 0 }
             val out = mutableListOf<PlannedReminder>()
             for (task in tasks) {
@@ -91,15 +137,12 @@ class DeadlineReminderScheduler(
 
                 for (minutes in offsets.sortedDescending()) {
                     val triggerAt = deadlineMs - minutes.toLong() * 60_000L
-                    val delay = triggerAt - nowMs
-                    if (delay > 0L) {
-                        out += PlannedReminder(
-                            cmid = task.cmid,
-                            offsetMinutes = minutes,
-                            triggerAtMs = triggerAt,
-                            delayMs = delay,
-                        )
-                    }
+                    out += PlannedReminder(
+                        cmid = task.cmid,
+                        offsetMinutes = minutes,
+                        triggerAtMs = triggerAt,
+                        delayMs = triggerAt - nowMs,
+                    )
                 }
             }
             return out

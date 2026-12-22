@@ -35,6 +35,10 @@ class PageCache(
         dao.put(PageCacheEntity(rowKey(nim, key), json.encodeToString(serializer, value), System.currentTimeMillis()))
     }
 
+    suspend fun remove(key: String) {
+        owner?.let { dao.delete(rowKey(it, key)) }
+    }
+
     private fun rowKey(nim: String, key: String) = "$nim|$key"
 
     companion object {
@@ -45,6 +49,8 @@ class PageCache(
         const val FRESH_MS = 2 * 60_000L
 
         fun assignment(cmid: String) = "assignment_$cmid"
+        /** Isian teks yang belum dikirim; bertahan bila aplikasi dimatikan sistem. */
+        fun unsavedText(cmid: String) = "unsaved_text_$cmid"
         fun courseGrades(courseId: String) = "grades_$courseId"
         fun thread(convId: Long) = "thread_$convId"
 

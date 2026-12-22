@@ -1,13 +1,14 @@
 package id.polinema.lms.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import id.polinema.lms.core.domain.CourseFilter
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.network.HasUserMessage
 import id.polinema.lms.core.network.SessionCoordinator
-import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
 
 data class VerifiedTaskStatus(
     val status: TaskStatus,
@@ -17,7 +18,7 @@ data class VerifiedTaskStatus(
 
 /** Server Moodle kampus sedang sibuk/throttling; dipakai limiter adaptif untuk menurunkan laju. */
 class MoodleServerBusyException(val httpCode: Int) :
-    IOException("Server Moodle sedang sibuk (HTTP $httpCode). Silakan coba lagi.")
+    IOException("Server Moodle sedang sibuk (HTTP $httpCode). Silakan coba lagi."), HasUserMessage
 
 class MoodleAssignStatusScraper(
     private val coordinator: SessionCoordinator,
@@ -27,10 +28,22 @@ class MoodleAssignStatusScraper(
         val url = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}"
         val res = coordinator.fetchMoodleResponse(url)
         if (res.code == 429 || res.code in 500..599) throw MoodleServerBusyException(res.code)
+        if (!res.isSuccessful) throw ScraperParseException(PAGE_NAME, url, "HTTP ${res.code}")
         parseStatus(res.body, res.finalUrl, userClass, cmid)
     }
 
     companion object {
+        internal const val PAGE_NAME = "tugas Moodle"
+
+        /** Penanda bawaan Moodle bahwa halaman ini benar-benar halaman tugas (`mod/assign`). */
+        private val ASSIGN_PAGE_MARKERS = listOf(
+            "page-mod-assign", "path-mod-assign", "submissionstatus", "id=\"intro\"", "editsubmission",
+        )
+        private val ERROR_PAGE_MARKERS = listOf("data-rel=\"fatalerror\"", "id=\"page-login")
+
+        private fun isAssignmentPage(lowerHtml: String): Boolean =
+            ASSIGN_PAGE_MARKERS.any { it in lowerHtml } && ERROR_PAGE_MARKERS.none { it in lowerHtml }
+
         private val DRAFT_MARKERS = listOf("submissionstatusdraft", "draft (not submitted)", "draf (belum")
         private val SUBMIT_MARKERS = listOf(
             "submissionstatussubmitted",
@@ -47,6 +60,10 @@ class MoodleAssignStatusScraper(
             RegexOption.IGNORE_CASE,
         )
 
+        /**
+         * @throws ScraperParseException bila [html] bukan halaman tugas (login, error, atau struktur
+         *   asing): status yang sudah diketahui harus dipertahankan, bukan ditimpa "belum dikumpulkan".
+         */
         fun parseStatus(
             html: String,
             finalUrl: String,
@@ -63,6 +80,7 @@ class MoodleAssignStatusScraper(
                 lower.contains("anda termasuk dalam")
 
             if (!needsDom) {
+                if (!isAssignmentPage(lower)) throw ScraperParseException(PAGE_NAME, finalUrl)
                 return VerifiedTaskStatus(TaskStatus.PENDING, null, isWrongClass = false)
             }
 
@@ -120,6 +138,7 @@ class MoodleAssignStatusScraper(
                     return VerifiedTaskStatus(status, submissionInfo, isWrongClass = true)
                 }
             }
+            if (!isAssignmentPage(lower)) throw ScraperParseException(PAGE_NAME, finalUrl)
 
             return VerifiedTaskStatus(status, submissionInfo, isWrongClass = false)
         }

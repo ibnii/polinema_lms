@@ -11,14 +11,31 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CourseDao {
-    @Query("SELECT * FROM courses ORDER BY title ASC")
+    @Query("SELECT * FROM courses WHERE isArchived = 0 ORDER BY title ASC")
     fun observeCourses(): Flow<List<CourseEntity>>
 
+    /** Termasuk yang diarsipkan; untuk tampilan pakai [getActiveOnce]. */
     @Query("SELECT * FROM courses")
     suspend fun getAllOnce(): List<CourseEntity>
 
+    @Query("SELECT * FROM courses WHERE isArchived = 0")
+    suspend fun getActiveOnce(): List<CourseEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCourses(courses: List<CourseEntity>)
+
+    /** Simpan daftar terbaru; matkul yang hilang dihitung lalu diarsipkan (lihat [MissingFromSpada]). */
+    @Transaction
+    suspend fun mergeFromSpada(incoming: List<CourseEntity>, nowMs: Long) {
+        if (incoming.isEmpty()) return
+        val present = incoming.mapTo(HashSet()) { it.id }
+        val missing = getAllOnce().filter { it.id !in present && !it.isArchived }.map {
+            val count = it.missingCount + 1
+            val since = if (it.missingCount == 0) nowMs else it.missingSince
+            it.copy(missingCount = count, missingSince = since, isArchived = MissingFromSpada.shouldArchive(count, since, nowMs))
+        }
+        upsertCourses(incoming + missing)
+    }
 
     @Query("DELETE FROM courses")
     suspend fun clearAll()
@@ -26,11 +43,15 @@ interface CourseDao {
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks ORDER BY CASE status WHEN 'PENDING' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, COALESCE(deadlineEpochMs, 9223372036854775807) ASC")
+    @Query("SELECT * FROM tasks WHERE isArchived = 0 ORDER BY CASE status WHEN 'PENDING' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, COALESCE(deadlineEpochMs, 9223372036854775807) ASC")
     fun observeTasks(): Flow<List<TaskEntity>>
 
+    /** Termasuk yang diarsipkan; untuk tampilan dan pengingat pakai [getActiveOnce]. */
     @Query("SELECT * FROM tasks")
     suspend fun getAllOnce(): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE isArchived = 0")
+    suspend fun getActiveOnce(): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE cmid = :cmid LIMIT 1")
     suspend fun getByCmid(cmid: String): TaskEntity?
@@ -44,6 +65,9 @@ interface TaskDao {
      * kelas paralel sebuah cmid masih berlaku; [isVerificationFresh] apakah hasil cek Moodle
      * sebuah tugas di cache belum perlu diulang.
      *
+     * Tugas yang hilang dari SPADA dihitung lalu diarsipkan (lihat [MissingFromSpada]); respons
+     * kosong tidak dihitung.
+     *
      * @return cmid yang belum pernah ada di cache.
      */
     @Transaction
@@ -51,7 +75,9 @@ interface TaskDao {
         incoming: List<TaskEntity>,
         isWrongClassFresh: (String) -> Boolean,
         isVerificationFresh: (TaskEntity) -> Boolean = { false },
+        nowMs: Long = System.currentTimeMillis(),
     ): Set<String> {
+        if (incoming.isEmpty()) return emptySet()
         val existingByCmid = getAllOnce().associateBy { it.cmid }
         insertAll(
             incoming.map { task ->
@@ -62,6 +88,14 @@ interface TaskDao {
                     wrongClassCacheFresh = isWrongClassFresh(task.cmid),
                     verificationFresh = prev != null && isVerificationFresh(prev),
                 )
+            },
+        )
+        val present = incoming.mapTo(HashSet()) { it.cmid }
+        insertAll(
+            existingByCmid.values.filter { it.cmid !in present && !it.isArchived }.map {
+                val count = it.missingCount + 1
+                val since = if (it.missingCount == 0) nowMs else it.missingSince
+                it.copy(missingCount = count, missingSince = since, isArchived = MissingFromSpada.shouldArchive(count, since, nowMs))
             },
         )
         return incoming.mapNotNullTo(mutableSetOf()) { t -> t.cmid.takeIf { it !in existingByCmid } }
@@ -76,6 +110,10 @@ interface TaskDao {
         verified: Boolean,
         verifiedAt: Long,
     )
+
+    /** Untuk pengecekan latar: hasil yang ditulis setelah pengecekan ini dimulai (mis. tugas baru dikirim) lebih benar. */
+    @Query("UPDATE tasks SET status = :status, submissionInfo = :submissionInfo, isWrongClass = :isWrongClass, verified = 1, verifiedAt = :startedAt WHERE cmid = :cmid AND verifiedAt <= :startedAt")
+    suspend fun updateVerificationUnlessNewer(cmid: String, status: TaskStatus, submissionInfo: String?, isWrongClass: Boolean, startedAt: Long)
 
     @Query("DELETE FROM tasks")
     suspend fun clearAll()
@@ -107,11 +145,14 @@ interface NotificationLogDao {
     @Query("SELECT EXISTS(SELECT 1 FROM notification_logs WHERE `key` = :key)")
     suspend fun hasSent(key: String): Boolean
 
+    @Query("SELECT sentAt FROM notification_logs WHERE `key` = :key LIMIT 1")
+    suspend fun sentAt(key: String): Long?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markSent(log: NotificationLogEntity)
 
-    @Query("DELETE FROM notification_logs WHERE `key` LIKE :prefix || '%'")
-    suspend fun deleteByPrefix(prefix: String)
+    @Query("DELETE FROM notification_logs WHERE sentAt < :beforeMs")
+    suspend fun deleteOlderThan(beforeMs: Long)
 
     @Query("DELETE FROM notification_logs")
     suspend fun clearAll()
@@ -132,6 +173,9 @@ interface SyncMetaDao {
         put(SyncMetaEntity(key, value, updatedAt))
     }
 
+    @Query("DELETE FROM sync_meta WHERE `key` LIKE :keyPattern AND updatedAt < :beforeMs")
+    suspend fun deleteOlderThan(keyPattern: String, beforeMs: Long)
+
     @Query("DELETE FROM sync_meta")
     suspend fun clearAll()
 }
@@ -143,6 +187,15 @@ interface PageCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: PageCacheEntity)
+
+    @Query("DELETE FROM page_cache WHERE updatedAt < :beforeMs")
+    suspend fun deleteOlderThan(beforeMs: Long)
+
+    @Query("DELETE FROM page_cache WHERE `key` NOT LIKE :keepPattern")
+    suspend fun clearExcept(keepPattern: String)
+
+    @Query("DELETE FROM page_cache WHERE `key` = :key")
+    suspend fun delete(key: String)
 
     @Query("DELETE FROM page_cache")
     suspend fun clearAll()

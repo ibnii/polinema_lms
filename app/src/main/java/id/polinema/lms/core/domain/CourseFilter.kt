@@ -4,10 +4,11 @@ import java.util.Locale
 import kotlin.math.abs
 
 object CourseFilter {
-    private val COURSE_COLOR_TOKENS = listOf(
+    internal val COURSE_COLOR_TOKENS = listOf(
         "blue", "indigo", "violet", "emerald", "teal", "amber", "rose", "slate",
     )
 
+    /** Token yang juga lazim berarti hal lain ("gambar 3D", "jaringan 4G") bila berdiri sendiri. */
     private val NON_CLASS_TOKENS = setOf("2D", "3D", "4D", "4G", "5G", "1X", "2X", "3X", "4X")
 
     private val DIPLOMA_RE = Regex(
@@ -93,20 +94,25 @@ object CourseFilter {
         val combined = "$title $meeting"
         val found = CLASS_EXPLICIT_RE.findAll(combined)
             .mapNotNull { m ->
-                (m.groupValues[1].ifBlank { m.groupValues[2] })
-                    .uppercase(Locale.ROOT)
-                    .takeIf { it.isNotBlank() && !NON_CLASS_TOKENS.contains(it) }
+                val withProgram = m.groupValues[1].uppercase(Locale.ROOT)
+                val bare = m.groupValues[2].uppercase(Locale.ROOT)
+                // "TI-2D" pasti kelas; "- 2D" tanpa kode prodi hanya bila itu kelas pengguna.
+                withProgram.ifBlank { null } ?: bare.takeIf { it.isNotBlank() && isClassToken(it, userCore) }
             }
             .toList()
         return found.isNotEmpty() && !found.contains(userCore)
     }
 
+    private fun isClassToken(token: String, userCore: String): Boolean =
+        token == userCore || token !in NON_CLASS_TOKENS
+
     fun isClassAllowed(restrictionText: String, userClass: String?, isBlocked: Boolean = false): Boolean {
         val userCore = extractCoreClass(userClass)
-        val classesInRestriction = CORE_CLASS_RE.findAll(restrictionText)
+        val withProgram = CLASS_EXPLICIT_RE.findAll(restrictionText).map { it.groupValues[1].uppercase(Locale.ROOT) }
+        val bare = CORE_CLASS_RE.findAll(restrictionText)
             .map { it.groupValues[1].uppercase(Locale.ROOT) }
-            .filter { !NON_CLASS_TOKENS.contains(it) }
-            .toList()
+            .filter { isClassToken(it, userCore) }
+        val classesInRestriction = (withProgram + bare).filter { it.isNotBlank() }.toSet()
 
         if (userCore.isNotBlank()) {
             if (classesInRestriction.isNotEmpty()) {
