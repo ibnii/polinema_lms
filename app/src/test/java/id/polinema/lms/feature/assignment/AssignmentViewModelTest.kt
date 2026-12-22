@@ -16,7 +16,6 @@ class AssignmentViewModelTest {
             allowOnlineText = true,
             allowFileUpload = true,
             maxBytes = 2_000_000L,
-            effectiveMaxBytes = 2_000_000L,
             maxFiles = 2,
             existingOnlineTextHtml = "",
             existingFiles = emptyList(),

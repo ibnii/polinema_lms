@@ -5,6 +5,7 @@ import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.model.AssignmentDetail
 import id.polinema.lms.core.model.AssignmentEditConfig
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.network.UserErrors
 import id.polinema.lms.core.scraper.AssignmentPage
 import id.polinema.lms.core.scraper.MoodleRichText
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ class AssignmentLoader(
     private val fetchPage: suspend (cmid: String) -> AssignmentPage,
     private val fetchForm: suspend (AssignmentPage) -> AssignmentDetail,
     private val onLoaded: suspend (AssignmentDetail) -> Unit,
+    private val readUnsavedText: suspend (cmid: String) -> UnsavedText? = { null },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private var loadedAtMs = 0L
@@ -75,13 +77,14 @@ class AssignmentLoader(
             val (editable, lossy) = withContext(Dispatchers.Default) {
                 MoodleRichText.htmlToEditable(html) to MoodleRichText.hasLossyContent(html)
             }
-            state.update { it.withLoaded(detail, editable, lossy) }
+            val unsaved = if (isReload || !detail.editConfig.allowOnlineText) null else readUnsavedText(cmid)
+            state.update { it.withLoaded(detail, editable, lossy).withUnsavedText(unsaved) }
             markFresh()
             onLoaded(detail)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val reason = e.message ?: "Gagal memuat detail tugas."
+            val reason = UserErrors.message(e, "Gagal memuat detail tugas.")
             state.update {
                 it.copy(
                     isLoading = false,
@@ -130,7 +133,6 @@ class AssignmentLoader(
                 allowOnlineText = false,
                 allowFileUpload = false,
                 maxBytes = 0L,
-                effectiveMaxBytes = 0L,
                 maxFiles = 0,
                 existingOnlineTextHtml = "",
                 existingFiles = emptyList(),

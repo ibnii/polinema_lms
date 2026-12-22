@@ -1,7 +1,7 @@
 package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.model.UserProfile
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import id.polinema.lms.core.network.SessionCoordinator
 import id.polinema.lms.core.security.InMemorySessionStore
@@ -50,7 +50,7 @@ class MoodleSubmitScraperTest {
         val store = InMemorySessionStore().apply {
             save(SessionCredentials(UserProfile("1", "a@b.c", "A", "TI", "TI 2G"), "S=1", "M=2", 1L))
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val base = server.url("/").toString().trimEnd('/')
         val coord = SessionCoordinator(store, client, jar, null, SpadaScraper(client, "$base/spada/", "$base/"))
@@ -87,7 +87,7 @@ class MoodleSubmitScraperTest {
         val store = InMemorySessionStore().apply {
             save(SessionCredentials(UserProfile("1", "a@b.c", "A", "TI", "TI 2G"), "S=1", "M=2", 1L))
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val base = server.url("/").toString().trimEnd('/')
         val coord = SessionCoordinator(store, client, jar, null, SpadaScraper(client, "$base/spada/", "$base/"))
@@ -130,7 +130,7 @@ class MoodleSubmitScraperTest {
         val store = InMemorySessionStore().apply {
             save(SessionCredentials(UserProfile("1", "a@b.c", "A", "TI", "TI 2G"), "S=1", "M=2", 1L))
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val base = server.url("/").toString().trimEnd('/')
         val coord = SessionCoordinator(store, client, jar, null, SpadaScraper(client, "$base/spada/", "$base/"))

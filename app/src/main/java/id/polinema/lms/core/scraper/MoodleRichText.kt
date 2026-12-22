@@ -13,33 +13,46 @@ import org.jsoup.nodes.TextNode
  * - `**tebal**`, `*miring*`, `[teks](https://tautan)`
  * - baris `- butir` → `<ul>`, baris `1. butir` → `<ol>`
  * - `## Judul` → `<h3>` (h1–h4 dipetakan ke 1–4 tanda `#`)
- * - baris kosong memisahkan paragraf, baris baru tunggal → `<br>`
+ * - baris kosong memisahkan paragraf, baris baru tunggal → `<br>`; spasi di awal baris dipertahankan
+ * - blok di antara dua baris berisi tiga backtick → `<pre>`, isinya dikirim persis apa adanya
  *
  * Konten yang tak bisa direpresentasikan (tabel, gambar, dll.) dideteksi lewat [hasLossyContent];
  * pemanggil sebaiknya mengirim HTML asli bila teks tidak diubah (lihat [isUnchanged]).
  */
 object MoodleRichText {
 
-    private val LOSSY_TAGS = setOf("table", "img", "iframe", "video", "audio", "pre", "code", "span", "font", "blockquote")
+    private val LOSSY_TAGS = setOf("table", "img", "iframe", "video", "audio", "code", "span", "font", "blockquote")
+    private const val FENCE = "```"
+    private const val TAB_WIDTH = 4
+    private val FENCE_LINE = Regex("""^\s*```\s*[\w+#-]*\s*$""")
     private val SAFE_LINK = Regex("""^https?://\S+$""", RegexOption.IGNORE_CASE)
 
     fun hasLossyContent(html: String): Boolean {
         if (html.isBlank()) return false
         return Jsoup.parseBodyFragment(html).body().allElements.any { el ->
-            el.tagName() in LOSSY_TAGS && !(el.tagName() == "span" && el.attributes().isEmpty)
+            el.tagName() in LOSSY_TAGS && el.parent()?.tagName() != "pre" && !(el.tagName() == "span" && el.attributes().isEmpty)
         }
     }
 
     fun isUnchanged(originalHtml: String, editedText: String): Boolean =
         normalize(htmlToEditable(originalHtml)) == normalize(editedText)
 
-    private fun normalize(text: String) = text.replace("\r\n", "\n").trim().replace(Regex("""[ \t]+\n"""), "\n")
+    private fun normalize(text: String) = trimBlankEdges(text).replace(Regex("""[ \t]+\n"""), "\n")
+
+    /** Buang baris kosong di awal dan akhir, tetapi tidak indentasi baris pertama. */
+    private fun trimBlankEdges(text: String) =
+        text.replace("\r\n", "\n").replace(Regex("""^(?:[ \t]*\n)+"""), "").trimEnd()
 
     // ---------------------------------------------------------------- HTML → teks
 
     fun htmlToEditable(html: String): String {
         if (html.isBlank()) return ""
         val body = Jsoup.parseBodyFragment(html).body()
+        // Spasi tak-putus dari indentasi (lihat [editableToHtml]) kembali jadi spasi biasa.
+        return blocksToEditable(body).replace('\u00a0', ' ')
+    }
+
+    private fun blocksToEditable(body: Element): String {
         val blocks = mutableListOf<String>()
         val inline = StringBuilder()
 
@@ -55,7 +68,7 @@ object MoodleRichText {
                     flushInline()
                     // div bisa berisi blok lain (paste dari Word / editor Atto).
                     if (node.children().any { it.tagName() in BLOCK_TAGS }) {
-                        blocks += htmlToEditable(node.html()).takeIf(String::isNotBlank) ?: continue
+                        blocks += blocksToEditable(node).takeIf(String::isNotBlank) ?: continue
                     } else {
                         renderInline(node, inline)
                         flushInline()
@@ -72,6 +85,10 @@ object MoodleRichText {
                         .mapIndexed { i, li -> "${i + 1}. " + inlineOf(li) }
                         .joinToString("\n")
                 }
+                node is Element && node.tagName() == "pre" -> {
+                    flushInline()
+                    blocks += "$FENCE\n" + node.wholeText().trimEnd('\n') + "\n$FENCE"
+                }
                 node is Element && node.tagName().matches(Regex("h[1-6]")) -> {
                     flushInline()
                     val level = node.tagName().substring(1).toInt().coerceAtMost(4)
@@ -84,7 +101,7 @@ object MoodleRichText {
         return blocks.joinToString("\n\n")
     }
 
-    private val BLOCK_TAGS = setOf("p", "div", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "table")
+    private val BLOCK_TAGS = setOf("p", "div", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "table", "pre")
 
     private fun inlineOf(el: Element): String = StringBuilder().also { renderInline(el, it, root = true) }.toString().trim()
 
@@ -131,9 +148,31 @@ object MoodleRichText {
     private val HEADING = Regex("""^(#{1,4})\s+(.*)$""")
 
     fun editableToHtml(text: String): String {
-        val normalized = text.replace("\r\n", "\n").trim()
+        val normalized = trimBlankEdges(text)
         if (normalized.isBlank()) return ""
         val out = StringBuilder()
+        val pending = mutableListOf<String>()
+        val lines = normalized.split('\n')
+        var i = 0
+        while (i < lines.size) {
+            if (!FENCE_LINE.matches(lines[i])) {
+                pending += lines[i++]
+                continue
+            }
+            appendParagraphs(pending.joinToString("\n"), out)
+            pending.clear()
+            // Blok yang lupa ditutup dianggap berlanjut sampai akhir teks.
+            val end = (i + 1 until lines.size).firstOrNull { FENCE_LINE.matches(lines[it]) } ?: lines.size
+            out.append("<pre>").append(Entities.escape(lines.subList(i + 1, end).joinToString("\n"))).append("</pre>")
+            i = end + 1
+        }
+        appendParagraphs(pending.joinToString("\n"), out)
+        return out.toString()
+    }
+
+    private fun appendParagraphs(text: String, out: StringBuilder) {
+        val normalized = trimBlankEdges(text)
+        if (normalized.isBlank()) return
         for (block in normalized.split(Regex("""\n\s*\n+"""))) {
             val lines = block.split('\n').filter { it.isNotBlank() }
             if (lines.isEmpty()) continue
@@ -147,15 +186,26 @@ object MoodleRichText {
                     val level = m.groupValues[1].length
                     out.append("<h$level>").append(inlineToHtml(m.groupValues[2])).append("</h$level>")
                 }
-                else -> out.append("<p>").append(lines.joinToString("<br>") { inlineToHtml(it.trim()) }).append("</p>")
+                else -> out.append("<p>").append(lines.joinToString("<br>") { indentedLine(it) }).append("</p>")
             }
         }
-        return out.toString()
+    }
+
+    private fun indentedLine(line: String): String {
+        val indent = line.takeWhile { it == ' ' || it == '\t' }.sumOf { (if (it == '\t') TAB_WIDTH else 1) as Int }
+        return "&nbsp;".repeat(indent) + inlineToHtml(line.trim())
     }
 
     private val LINK = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)""", RegexOption.IGNORE_CASE)
-    private val BOLD = Regex("""\*\*(.+?)\*\*""")
-    private val ITALIC = Regex("""(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])""")
+
+    /**
+     * Penanda tebal tidak boleh menempel ke spasi di sisi dalam (`x ** 2 ** 3`), dan di tengah kata
+     * hanya berlaku untuk satu kata tanpa angka (`a**2 + b**2` adalah pangkat, bukan huruf tebal).
+     */
+    private val BOLD = Regex(
+        """(?<![\w*])\*\*(?![\s*])(.+?)(?<![\s*])\*\*(?!\*)|\*\*(\p{L}+)\*\*(?!\*)""",
+    )
+    private val ITALIC = Regex("""(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])""")
 
     private fun inlineToHtml(raw: String): String {
         // Tautan diproses sebelum escape agar URL tetap utuh, lalu bagian teksnya di-escape.
@@ -174,6 +224,6 @@ object MoodleRichText {
     }
 
     private fun formatEmphasis(escaped: String): String = escaped
-        .replace(BOLD) { "<strong>${it.groupValues[1]}</strong>" }
+        .replace(BOLD) { "<strong>${it.groupValues[1].ifEmpty { it.groupValues[2] }}</strong>" }
         .replace(ITALIC) { "<em>${it.groupValues[1]}</em>" }
 }

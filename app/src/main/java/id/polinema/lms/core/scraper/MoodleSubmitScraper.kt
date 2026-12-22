@@ -1,10 +1,15 @@
 package id.polinema.lms.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import id.polinema.lms.core.domain.formatSizeLimit
 import id.polinema.lms.core.model.AssignmentDetail
+import id.polinema.lms.core.network.BytesSource
+import id.polinema.lms.core.network.HasUserMessage
 import id.polinema.lms.core.network.MultipartFilePart
 import id.polinema.lms.core.network.SessionCoordinator
+import id.polinema.lms.core.network.UploadSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -13,13 +18,15 @@ import org.jsoup.Jsoup
 class MoodleUploadException(
     message: String,
     val code: String = "UPLOAD_FAILED",
-) : Exception(message)
+) : Exception(message), HasUserMessage
 
 data class UploadFileInput(
     val fileName: String,
     val mimeType: String,
-    val bytes: ByteArray,
-)
+    val source: UploadSource,
+) {
+    constructor(fileName: String, mimeType: String, bytes: ByteArray) : this(fileName, mimeType, BytesSource(bytes))
+}
 
 data class UploadProgress(
     val fileIndex: Int,
@@ -32,7 +39,7 @@ data class UploadProgress(
 }
 
 /** `sesskey` atau `MoodleSession` tidak lagi valid di tengah alur multi-langkah. */
-class MoodleSessionLostException : Exception("Sesi Moodle kedaluwarsa")
+class MoodleSessionLostException : Exception("Sesi Moodle kedaluwarsa"), HasUserMessage
 
 sealed interface SubmitFinalResult {
     data class Success(val detail: AssignmentDetail) : SubmitFinalResult
@@ -110,7 +117,7 @@ class MoodleSubmitScraper(
                 )
             }
             for (file in plan.uploads) {
-                if (file.bytes.size.toLong() > form.maxBytes) {
+                if (file.source.size > form.maxBytes) {
                     throw MoodleUploadException(
                         "File \"${file.fileName}\" melebihi batas ukuran Moodle (${formatSizeLimit(form.maxBytes)}).",
                         "FILE_TOO_LARGE_MOODLE",
@@ -143,7 +150,7 @@ class MoodleSubmitScraper(
             }
 
             plan.uploads.forEachIndexed { index, file ->
-                onProgress(UploadProgress(index, file.fileName, 0L, file.bytes.size.toLong()))
+                onProgress(UploadProgress(index, file.fileName, 0L, file.source.size))
                 val upRes = coordinator.postMoodleMultipart(
                     url = "${moodleBaseUrl}repository/repository_ajax.php?action=upload",
                     fields = mapOf(
@@ -157,7 +164,7 @@ class MoodleSubmitScraper(
                         "overwrite" to "1",
                     ),
                     files = listOf(
-                        MultipartFilePart("repo_upload_file", file.fileName, file.mimeType, file.bytes),
+                        MultipartFilePart("repo_upload_file", file.fileName, file.mimeType, file.source),
                     ),
                     headers = mapOf("Referer" to editUrl),
                     onProgress = { sent, total ->
@@ -172,7 +179,7 @@ class MoodleSubmitScraper(
                         "MOODLE_UPLOAD_REJECTED",
                     )
                 }
-                onProgress(UploadProgress(index, file.fileName, file.bytes.size.toLong(), file.bytes.size.toLong(), done = true))
+                onProgress(UploadProgress(index, file.fileName, file.source.size, file.source.size, done = true))
             }
         }
 
@@ -205,24 +212,49 @@ class MoodleSubmitScraper(
             )
         }
 
-        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
-        val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val refreshedEditHtml = if (MoodleAssignScraper.hasEditSubmissionEntry(viewHtml)) {
-            runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
-        } else {
-            null
-        }
-        MoodleAssignScraper.parseAssignmentDetail(
-            viewHtml = viewHtml,
-            cmid = cmid,
-            editHtml = refreshedEditHtml,
-            moodleBaseUrl = moodleBaseUrl,
-        )
+        reloadAfterWrite(cmid, "Pengumpulan sudah tersimpan di Moodle")
     }
 
-    suspend fun submitFinal(cmid: String, acceptStatement: Boolean): SubmitFinalResult = withContext(Dispatchers.Default) {
+    /**
+     * Baca ulang halaman tugas setelah Moodle menerima perubahan. Kegagalan di sini bukan kegagalan
+     * menyimpan, jadi pesannya harus mengatakan bahwa perubahannya sudah masuk.
+     */
+    private suspend fun reloadAfterWrite(cmid: String, doneMessage: String): AssignmentDetail {
+        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
+        return try {
+            val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
+            val editHtml = if (MoodleAssignScraper.hasEditSubmissionEntry(viewHtml)) {
+                coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission")
+            } else {
+                null
+            }
+            MoodleAssignScraper.parseAssignmentDetail(viewHtml, cmid, editHtml, moodleBaseUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw MoodleUploadException("$doneMessage, tetapi halamannya gagal dimuat ulang. Tarik layar untuk memeriksa.", SAVED_UNVERIFIED)
+        }
+    }
+
+    /** Sesi yang habis di tengah alur dipulihkan sekali, sama seperti [saveSubmission]. */
+    suspend fun submitFinal(cmid: String, acceptStatement: Boolean): SubmitFinalResult {
+        var attempt = 0
+        while (true) {
+            try {
+                return submitFinalOnce(cmid, acceptStatement)
+            } catch (e: MoodleSessionLostException) {
+                if (attempt++ >= MAX_SESSION_RECOVERY) {
+                    throw MoodleUploadException("Sesi Moodle berakhir saat mengirim final. Silakan coba lagi.", "SESSION_LOST")
+                }
+                coordinator.refreshSpadaAndMoodle()
+            }
+        }
+    }
+
+    private suspend fun submitFinalOnce(cmid: String, acceptStatement: Boolean): SubmitFinalResult = withContext(Dispatchers.Default) {
         val confirmUrl = "${moodleBaseUrl}mod/assign/view.php?id=${MoodleUrlSecurity.requireMoodleId(cmid)}&action=submit"
         val confirmRes = coordinator.fetchMoodleResponse(confirmUrl)
+        if (isSessionLost(confirmRes.body, null)) throw MoodleSessionLostException()
         val doc = Jsoup.parse(confirmRes.body)
         val form = doc.selectFirst("form.mform")
             ?: throw MoodleUploadException("Halaman konfirmasi pengiriman final tidak ditemukan.", "CONFIRM_UNAVAILABLE")
@@ -254,30 +286,20 @@ class MoodleSubmitScraper(
             headers = mapOf("Referer" to confirmUrl),
         )
         val postErr = extractMoodleErrorBanner(postRes.body)
+        if (isSessionLost(postRes.body, postErr)) throw MoodleSessionLostException()
         if (!postRes.isSuccessful || postErr != null) {
             throw MoodleUploadException(postErr ?: "Konfirmasi final ditolak oleh Moodle.", "CONFIRM_REJECTED")
         }
 
-        val viewUrl = "${moodleBaseUrl}mod/assign/view.php?id=$cmid"
-        val viewHtml = coordinator.fetchMoodleHtml(viewUrl)
-        val refreshedEditHtml = if (MoodleAssignScraper.hasEditSubmissionEntry(viewHtml)) {
-            runCatching { coordinator.fetchMoodleHtml("$viewUrl&action=editsubmission") }.getOrNull()
-        } else {
-            null
-        }
-        SubmitFinalResult.Success(
-            MoodleAssignScraper.parseAssignmentDetail(
-                viewHtml = viewHtml,
-                cmid = cmid,
-                editHtml = refreshedEditHtml,
-                moodleBaseUrl = moodleBaseUrl,
-            ),
-        )
+        SubmitFinalResult.Success(reloadAfterWrite(cmid, "Tugas sudah dikirim final"))
     }
 
     companion object {
         private const val DEFAULT_STATEMENT = "Saya menyatakan tugas ini adalah karya saya sendiri."
         private const val MAX_SESSION_RECOVERY = 1
+
+        /** Kode [MoodleUploadException]: perubahan diterima Moodle, hanya pembacaan ulangnya yang gagal. */
+        const val SAVED_UNVERIFIED = "SAVED_UNVERIFIED"
         // Hanya penanda spesifik: kata "sesskey" sendiri muncul di hampir setiap halaman (M.cfg).
         private val SESSION_LOST_MARKERS = listOf(
             "invalidsesskey",
@@ -301,20 +323,12 @@ class MoodleSubmitScraper(
 
         private fun extractMoodleErrorBanner(html: String): String? {
             val doc = Jsoup.parse(html)
-            val banner = doc.selectFirst(".alert-danger, .errorbox, .errormessage")?.text()
-                ?.replace(Regex("""\s+"""), " ")?.trim()
-            if (!banner.isNullOrBlank()) return banner
-            return doc.selectFirst("span.error, div.form-control-feedback")?.text()
-                ?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotBlank)
-        }
-
-        private fun formatSizeLimit(bytes: Long): String {
-            return if (bytes >= 1024L * 1024L) {
-                val mb = bytes.toDouble() / (1024.0 * 1024.0)
-                if (bytes % (1024L * 1024L) == 0L) "${mb.toInt()} MB" else String.format("%.1f MB", mb)
-            } else {
-                "${(bytes / 1024L).coerceAtLeast(1)} KB"
+            // Moodle menaruh wadah error kosong di tiap isian: cari yang pertama berisi teks.
+            fun firstText(query: String) = doc.select(query).firstNotNullOfOrNull { el ->
+                el.text().replace(Regex("""\s+"""), " ").trim().takeIf(String::isNotBlank)
             }
+            return firstText(".alert-danger, .errorbox, .errormessage")
+                ?: firstText("span.error, div.form-control-feedback, div.invalid-feedback")
         }
     }
 }

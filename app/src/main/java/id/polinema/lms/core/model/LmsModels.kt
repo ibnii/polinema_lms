@@ -67,7 +67,15 @@ data class CourseActivity(
     val descriptionHtml: String? = null,
     val isRestricted: Boolean = false,
     val restrictionText: String? = null,
-)
+) {
+    /** Teks dosen di antara materi (`mod/label`), tanpa tautan. */
+    val isLabel: Boolean get() = type == ActivityType.OTHER && url.isBlank() && !isRestricted
+}
+
+/** HTML Moodle sering hanya berisi `<p>&nbsp;</p>`: jangan sisakan ruang kosong untuknya. */
+fun hasVisibleContent(html: String): Boolean =
+    html.contains("<img", ignoreCase = true) ||
+        html.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").any { !it.isWhitespace() }
 
 @Serializable
 data class CourseMeeting(
@@ -78,7 +86,9 @@ data class CourseMeeting(
     val competencies: List<String> = emptyList(),
     val summaryHtml: String = "",
     val activities: List<CourseActivity> = emptyList(),
-)
+) {
+    val hasVisibleSummary: Boolean get() = hasVisibleContent(summaryHtml)
+}
 
 @Serializable
 data class CourseDetail(
@@ -100,7 +110,6 @@ data class TaskItem(
     val deadlineRaw: String,
     val deadlineEpochMs: Long?,
     val status: TaskStatus,
-    val initialStatus: TaskStatus,
     val submissionInfo: String?,
     val url: String,
     val isWrongClass: Boolean,
@@ -121,7 +130,6 @@ data class AssignmentEditConfig(
     val allowOnlineText: Boolean,
     val allowFileUpload: Boolean,
     val maxBytes: Long,
-    val effectiveMaxBytes: Long,
     val maxFiles: Int,
     val existingOnlineTextHtml: String,
     val existingFiles: List<AssignmentFile>,
@@ -165,6 +173,10 @@ data class AssignmentDetail(
     val teamMembersPendingSubmit: List<String> = emptyList(),
     /** Kelompok sudah punya draft/final (bisa dibuat anggota lain); menyimpan akan menimpanya. */
     val hasExistingTeamSubmission: Boolean = false,
+    /** Setelah ini Moodle tidak menerima pengumpulan sama sekali, termasuk yang terlambat. */
+    val cutoffEpochMs: Long? = null,
+    /** Pengumpulan baru dibuka mulai waktu ini. */
+    val opensEpochMs: Long? = null,
 )
 
 @Serializable
@@ -229,6 +241,8 @@ data class ChatMessage(
     val textHtml: String,
     val textPlain: String,
     val timeCreated: Long,
+    /** Nama pengirim; hanya ditampilkan di percakapan grup. */
+    val senderName: String? = null,
 )
 
 @Serializable

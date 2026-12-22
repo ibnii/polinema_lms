@@ -1,7 +1,7 @@
 package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.model.UserProfile
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import id.polinema.lms.core.network.SessionCoordinator
 import id.polinema.lms.core.security.InMemorySessionStore
@@ -70,7 +70,7 @@ class EditSubmissionEntryTest {
         val store = InMemorySessionStore().apply {
             save(SessionCredentials(UserProfile("1", "a@b.c", "A", "TI", "TI 2G"), "S=1", "M=2", 1L))
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val base = server.url("/").toString().trimEnd('/')
         val coord = SessionCoordinator(store, client, jar, null, SpadaScraper(client, "$base/spada/", "$base/"))
@@ -83,5 +83,18 @@ class EditSubmissionEntryTest {
         assertTrue(detail.editConfig.canEdit)
         assertTrue(detail.editConfig.allowFileUpload)
         assertTrue(detail.editConfig.allowOnlineText)
+    }
+
+    /** Poin 35 */
+    @Test
+    fun readsCutoffAndOpeningDates() {
+        val html = """<body id="page-mod-assign-view"><div class="activity-dates"><div><strong>Opened:</strong> Monday, 14 December 2026, 8:00 AM</div></div>
+            <table class="submissionstatustable"><tr><th>Due date</th><td>Friday, 25 December 2026, 11:59 PM</td></tr>
+            <tr><th>Cut-off date</th><td>Sunday, 27 December 2026, 11:59 PM</td></tr></table></body>"""
+        val detail = MoodleAssignScraper.parseAssignmentDetail(html, "7")
+        fun wib(ms: Long?) = ms?.let { id.polinema.lms.core.domain.DateUtils.formatIsoWib(it).take(16) }
+        org.junit.Assert.assertEquals("2026-12-14T08:00", wib(detail.opensEpochMs))
+        org.junit.Assert.assertEquals("2026-12-25T23:59", wib(detail.dueEpochMs))
+        org.junit.Assert.assertEquals("2026-12-27T23:59", wib(detail.cutoffEpochMs))
     }
 }

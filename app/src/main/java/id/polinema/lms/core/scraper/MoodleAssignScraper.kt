@@ -55,7 +55,11 @@ class MoodleAssignScraper(
 
     /** Instruksi, deadline, dan status saja (satu request), supaya bisa tampil sebelum form siap. */
     suspend fun fetchAssignmentPage(cmid: String): AssignmentPage = withContext(Dispatchers.Default) {
-        val viewHtml = coordinator.fetchMoodleHtml(viewUrl(cmid))
+        val url = viewUrl(cmid)
+        val res = coordinator.fetchMoodleResponse(url)
+        if (res.code == 429 || res.code in 500..599) throw MoodleServerBusyException(res.code)
+        if (!res.isSuccessful) throw ScraperParseException(MoodleAssignStatusScraper.PAGE_NAME, url, "HTTP ${res.code}")
+        val viewHtml = res.body
         AssignmentPage(
             detail = parseAssignmentDetail(viewHtml, cmid, editHtml = null, moodleBaseUrl = moodleBaseUrl),
             hasForm = hasEditSubmissionEntry(viewHtml),
@@ -254,6 +258,8 @@ class MoodleAssignScraper(
             var submissionStatusLabel = "Belum dikumpulkan"
             var gradingStatusLabel = "Belum dinilai"
             var dueDateRaw: String? = null
+            var cutoffRaw: String? = null
+            var opensRaw: String? = null
             var timeRemaining: String? = null
             var lastModified: String? = null
             var submittedOnlineTextHtml: String? = null
@@ -277,6 +283,10 @@ class MoodleAssignScraper(
                         if (valText.isNotBlank()) gradingStatusLabel = valText
                     key.contains("due date") || key.contains("batas waktu") ->
                         dueDateRaw = valText.takeIf(String::isNotBlank)
+                    key.contains("cut-off") || key.contains("cutoff") || key.contains("batas akhir") || key.contains("tanggal akhir") ->
+                        cutoffRaw = valText.takeIf(String::isNotBlank)
+                    key.contains("allow submissions from") || key.contains("izinkan pengiriman dari") ->
+                        opensRaw = valText.takeIf(String::isNotBlank)
                     key.contains("time remaining") || key.contains("waktu tersisa") ->
                         timeRemaining = valText.takeIf(String::isNotBlank)
                     key.contains("last modified") || key.contains("terakhir diubah") ->
@@ -301,6 +311,12 @@ class MoodleAssignScraper(
                         if (teamName == null && valText.isNotBlank() && valText.length <= 80) teamName = valText
                     }
                 }
+            }
+
+            // Moodle 3.11+ menulis tanggal buka di atas instruksi, bukan di tabel status.
+            for (el in doc.select(".activity-dates div, [data-region=activity-dates] div")) {
+                val text = el.text()
+                if (opensRaw == null && Regex("""^\s*(opened|opens|dibuka)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) opensRaw = text
             }
 
             val pageText = doc.text()
@@ -347,7 +363,6 @@ class MoodleAssignScraper(
                 allowOnlineText = false,
                 allowFileUpload = false,
                 maxBytes = 2L * 1024 * 1024,
-                effectiveMaxBytes = 2L * 1024 * 1024,
                 maxFiles = 1,
                 existingOnlineTextHtml = submittedOnlineTextHtml.orEmpty(),
                 existingFiles = submittedFiles,
@@ -360,7 +375,6 @@ class MoodleAssignScraper(
                     allowOnlineText = parsedEdit.allowOnlineText,
                     allowFileUpload = parsedEdit.allowFileUpload,
                     maxBytes = parsedEdit.maxBytes,
-                    effectiveMaxBytes = parsedEdit.maxBytes,
                     maxFiles = parsedEdit.maxFiles,
                     existingOnlineTextHtml = parsedEdit.existingOnlineTextHtml.ifBlank { submittedOnlineTextHtml.orEmpty() },
                     existingFiles = parsedEdit.existingFiles.ifEmpty { submittedFiles },
@@ -379,6 +393,8 @@ class MoodleAssignScraper(
                 gradingStatusLabel = gradingStatusLabel,
                 dueDateRaw = dueDateRaw,
                 dueEpochMs = DateUtils.parseIndonesianDateEpochMs(dueDateRaw),
+                cutoffEpochMs = DateUtils.parseIndonesianDateEpochMs(cutoffRaw),
+                opensEpochMs = DateUtils.parseIndonesianDateEpochMs(opensRaw),
                 timeRemaining = timeRemaining,
                 lastModified = lastModified,
                 submittedOnlineTextHtml = submittedOnlineTextHtml,

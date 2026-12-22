@@ -1,7 +1,7 @@
 package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.model.UserProfile
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import id.polinema.lms.core.network.SessionCoordinator
 import id.polinema.lms.core.security.InMemorySessionStore
@@ -145,7 +145,7 @@ class SubmissionEdgeCasesTest {
         val store = InMemorySessionStore().apply {
             save(SessionCredentials(UserProfile("1", "a@b.c", "A", "TI", "TI 2G"), "S=1", "M=2", 1L))
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
         val client = PolinemaHttpClient(jar, retryInterceptor = null)
         val base = server.url("/").toString().trimEnd('/')
         val coord = SessionCoordinator(store, client, jar, null, SpadaScraper(client, "$base/spada/", "$base/"))
@@ -225,5 +225,101 @@ class SubmissionEdgeCasesTest {
     fun genericMoodlePageWithSesskeyIsNotTreatedAsSessionLoss() {
         assertFalse(MoodleSubmitScraper.isSessionLost("""<script>M.cfg = {"sesskey":"abc"}</script><input name="sesskey">""", null))
         assertTrue(MoodleSubmitScraper.isSessionLost("""{"errorcode":"invalidsesskey"}""", "x"))
+    }
+
+    // ------------------------------------------------------------ Kode program (poin 91)
+
+    @Test
+    fun operatorsAreNotMistakenForEmphasis() {
+        assertEquals("<p>x ** 2 ** 3</p>", MoodleRichText.editableToHtml("x ** 2 ** 3"))
+        assertEquals("<p>char **a, **b;</p>", MoodleRichText.editableToHtml("char **a, **b;"))
+        assertEquals("<p>a**2 + b**2</p>", MoodleRichText.editableToHtml("a**2 + b**2"))
+        assertEquals("<p>int *a, *b;</p>", MoodleRichText.editableToHtml("int *a, *b;"))
+        assertEquals("<p>x<strong>y</strong>z <strong>t u</strong>, <em>m</em></p>", MoodleRichText.editableToHtml("x**y**z **t u**, *m*"))
+    }
+
+    @Test
+    fun leadingSpacesSurviveSendingAndReopening() {
+        val code = "  def f(x):\n      return x\n\tpass"
+        val html = MoodleRichText.editableToHtml(code)
+        assertEquals("<p>&nbsp;&nbsp;def f(x):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return x<br>&nbsp;&nbsp;&nbsp;&nbsp;pass</p>", html)
+        assertEquals("  def f(x):\n      return x\n    pass", MoodleRichText.htmlToEditable(html))
+    }
+
+    @Test
+    fun fencedBlockBecomesPreAndRoundTrips() {
+        val text = "Jawaban:\n\n```python\nif a < b:\n\n    print(\"**x**\")\n```\n\nSelesai"
+        val html = MoodleRichText.editableToHtml(text)
+        assertEquals("<p>Jawaban:</p><pre>if a &lt; b:\n\n    print(&quot;**x**&quot;)</pre><p>Selesai</p>", html)
+        assertEquals("Jawaban:\n\n```\nif a < b:\n\n    print(\"**x**\")\n```\n\nSelesai", MoodleRichText.htmlToEditable(html))
+        assertFalse(MoodleRichText.hasLossyContent(html))
+    }
+
+    // ------------------------------------------------------------ Baris baru (poin 21)
+
+    @Test
+    fun readableTextKeepsLineBreaks() {
+        assertEquals("Halo\nbaris dua\nparagraf", MoodleUrlSecurity.htmlToReadableText("<p>Halo<br>baris\n  dua</p><p>paragraf</p>"))
+    }
+
+    // ------------------------------------------------------------ Error validasi (poin 31)
+
+    @Test
+    fun findsValidationErrorBehindAnEmptyPlaceholder() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path.orEmpty().contains("action=editsubmission") -> MockResponse().setBody(editForm("k", "1"))
+                request.method == "POST" -> MockResponse().setBody(
+                    """<form><div class="form-control-feedback"></div><div class="form-control-feedback">Berkas wajib diisi</div></form>""",
+                )
+                else -> MockResponse().setBody(viewAfterSave)
+            }
+        }
+        val thrown = runCatching {
+            submitter().saveSubmission("77", onlineTextHtml = "<p>x</p>", filesToUpload = emptyList(), removeFileNames = emptyList())
+        }.exceptionOrNull()
+        assertEquals("Berkas wajib diisi", thrown?.message)
+    }
+
+    // ------------------------------------------------------------ Kirim final (poin 32)
+
+    @Test
+    fun finalSubmissionRecoversFromExpiredSesskey() = runBlocking {
+        var confirms = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("action=submit") -> {
+                        val key = if (++confirms == 1) "stale" else "fresh"
+                        MockResponse().setBody("""<form class="mform"><input type="hidden" name="sesskey" value="$key"></form>""")
+                    }
+                    path.startsWith("/spada/?") -> MockResponse().setBody("ok")
+                    path == "/spada/" -> MockResponse().setBody("<script>var IDXPG='tok';</script>")
+                    request.method == "POST" && request.body.clone().readUtf8().contains("stale") ->
+                        MockResponse().setBody("""<div class="errorbox">Your session has most likely timed out.</div>""")
+                    request.method == "POST" -> MockResponse().setBody("ok")
+                    else -> MockResponse().setBody(viewAfterSave)
+                }
+            }
+        }
+        val result = submitter().submitFinal("77", acceptStatement = false)
+        assertTrue(result is SubmitFinalResult.Success)
+        assertEquals(2, confirms)
+    }
+
+    @Test
+    fun savedButUnreadablePageIsNotReportedAsAFailedSave() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path.orEmpty().contains("action=editsubmission") -> MockResponse().setBody(editForm("k", "1"))
+                request.method == "POST" -> MockResponse().setBody("ok")
+                else -> MockResponse().setResponseCode(404).setBody("hilang")
+            }
+        }
+        val thrown = runCatching { submitter().saveSubmission("77", "<p>x</p>", emptyList(), emptyList()) }.exceptionOrNull()
+        assertEquals(MoodleSubmitScraper.SAVED_UNVERIFIED, (thrown as MoodleUploadException).code)
+        assertTrue(thrown.message!!.contains("sudah tersimpan"))
     }
 }
