@@ -19,6 +19,7 @@ polinema_lms/
 ├── ClaudeToDoList.md                # Daftar logika kompleks untuk pemolesan Claude deepthink
 ├── PRODUCT.md                       # Konteks produk (Impeccable)
 ├── docs/superpowers/                # Spec desain & rencana implementasi
+├── docs/RILIS.md                    # Cara membuat rilis (README khusus untuk pengguna)
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)

@@ -19,7 +19,7 @@ SiAkad, SPADA, dan Moodle dalam satu aplikasi, langsung dari HP-mu.
 
 ---
 
-## Unduh & pasang
+## Unduh dan pasang
 
 1. **Unduh APK** dengan membuka tautan ini di HP Android:
    **[PolinemaLMS.apk (versi terbaru)](https://github.com/ibnii/polinema_lms/releases/latest/download/PolinemaLMS.apk)**
@@ -30,28 +30,27 @@ SiAkad, SPADA, dan Moodle dalam satu aplikasi, langsung dari HP-mu.
 
 **Kebutuhan:** Android 8.0 (Oreo) atau lebih baru, dan koneksi internet untuk sinkronisasi.
 
-### Update ke versi baru
+### Memperbarui aplikasi
 
 Aplikasi memberi tahu saat ada versi baru. Buka **Lainnya → Pembaruan Aplikasi** untuk mengunduh dan memasangnya langsung dari aplikasi. Data dan login tetap tersimpan. Catatan perubahan setiap versi ada di halaman [Releases](https://github.com/ibnii/polinema_lms/releases).
 
 ## Fitur
 
-- **Beranda**: kalender akademik sebulan penuh dengan titik di setiap tanggal tenggat, minggu kuliah ke-N, dan tanggal merah. Ketuk tanggal untuk melihat tugasnya; tugas berikutnya dan yang terlewat ada di bawahnya.
-- **Tugas**: satu kartu per mata kuliah, diurutkan dari tenggat terdekat, dengan jumlah tugas terkumpul dan terlewat. Ada pencarian (judul, mata kuliah, atau "minggu 8"), status yang diverifikasi langsung ke Moodle, dan pilihan untuk menyembunyikan tugas.
-- **Kumpulkan tugas dari HP**: Online Text dan Upload File, dengan status *Draft* (amber) dan *Terkumpul* (hijau) yang jelas.
-- **Mata kuliah & materi**: 16 pertemuan per mata kuliah. Materi PDF, Excel, atau gambar bisa dibuka langsung di aplikasi.
-- **Nilai** per mata kuliah dan **Pesan Moodle** untuk chat dengan dosen dan teman.
-- **Presensi** langsung dari SiAkad: tabel jam alpha, sakit, dan izin per semester beserta totalnya, dan rincian per pertemuan. Tetap bisa dibuka offline.
-- **Notifikasi**: tugas baru dicek berkala (interval 15 menit sampai 12 jam, bisa diatur) dan pengingat menjelang deadline, bisa dengan alarm presisi.
-- **Tetap bisa dibuka offline**: data terakhir tersimpan di HP.
-- **Tampilan**: tema Sistem, Terang, Gelap, atau GitHub Dark, dan pindah tab dengan menggeser layar.
+- **Beranda**: kalender akademik sebulan penuh dengan minggu kuliah, tanggal merah, dan titik di setiap tanggal tenggat. Ketuk tanggal untuk melihat tugasnya.
+- **Tugas**: dikelompokkan per mata kuliah dan diurutkan dari tenggat terdekat. Kamu bisa mencari berdasarkan judul, mata kuliah, atau minggu (misalnya "minggu 8"), dan menyembunyikan tugas yang tidak perlu.
+- **Kumpulkan tugas dari HP**: tulis jawaban atau unggah file. Status *Draft* (amber) berarti belum dikirim final, *Terkumpul* (hijau) berarti sudah.
+- **Mata kuliah dan materi**: materi 16 pertemuan. PDF, Excel, dan gambar bisa dibuka langsung di aplikasi.
+- **Nilai dan pesan**: nilai per mata kuliah, serta chat Moodle dengan dosen dan teman.
+- **Presensi**: jam alpha, sakit, dan izin per semester dari SiAkad, lengkap dengan rincian per pertemuan.
+- **Notifikasi**: pemberitahuan tugas baru dan pengingat menjelang tenggat. Waktunya bisa diatur.
+- **Offline**: data yang terakhir dimuat tetap bisa dibuka tanpa internet.
+- **Tema**: Sistem, Terang, Gelap, atau GitHub Dark.
 
-## Privasi & keamanan
+## Privasi dan keamanan
 
-- **Tanpa server perantara.** Aplikasi terhubung langsung ke `siakad.polinema.ac.id`, `slc.polinema.ac.id`, dan `lmsslc.polinema.ac.id`. Selain itu hanya GitHub, untuk mengecek dan mengunduh pembaruan.
-- **Password tidak pernah disimpan oleh aplikasi.** Password SiAkad hanya dipakai saat login. Yang disimpan hanya sesi login, dan sesi itu dienkripsi oleh Android Keystore. Kalau kamu mau, password bisa disimpan di Google Password Manager (lewat Credential Manager Android) supaya Presensi bisa memperbarui data tanpa mengetik ulang.
-- **Cookie hanya dikirim ke domain Polinema**, dan verifikasi sertifikat HTTPS selalu aktif.
-- **Data tetap di HP-mu.** Tugas, materi, nilai, dan presensi hanya tersimpan di perangkat dan dihapus saat logout.
+- **Password tidak disimpan oleh aplikasi.** Password SiAkad hanya dipakai saat login. Kalau mau, kamu bisa menyimpannya di pengelola password HP-mu supaya Presensi bisa diperbarui tanpa mengetik ulang.
+- **Data tetap di HP-mu.** Tugas, materi, nilai, dan presensi hanya tersimpan di perangkat dan dihapus saat logout. Sesi login disimpan terenkripsi.
+- **Tanpa server perantara.** Aplikasi terhubung langsung ke situs Polinema (SiAkad, SPADA, dan Moodle). Selain itu hanya ke GitHub, untuk mengecek dan mengunduh pembaruan.
 
 ## Pertanyaan umum
 
@@ -64,32 +63,20 @@ Buka **Lainnya → Pengaturan** dan izinkan notifikasi. Di HP Xiaomi, Oppo, Vivo
 <details>
 <summary><b>"Aplikasi tidak terpasang" saat update</b></summary>
 
-Ini terjadi kalau versi yang terpasang dibuat dari sumber lain, misalnya build sendiri dari Android Studio. Hapus aplikasi lama, lalu pasang APK dari halaman [Releases](https://github.com/ibnii/polinema_lms/releases).
+Ini terjadi kalau aplikasi yang terpasang bukan berasal dari halaman Releases. Hapus aplikasi lama, lalu pasang APK dari halaman [Releases](https://github.com/ibnii/polinema_lms/releases).
 </details>
 
 <details>
 <summary><b>Bagaimana memastikan APK-nya asli?</b></summary>
 
-Setiap rilis menyertakan `SHA256SUMS.txt`. Cocokkan isinya dengan hasil `sha256sum PolinemaLMS.apk`. APK dibangun otomatis oleh GitHub Actions dari kode di repositori ini, dan pembaruan dari dalam aplikasi menolak APK yang tidak cocok.
+Unduh hanya dari halaman [Releases](https://github.com/ibnii/polinema_lms/releases) ini. Pembaruan dari dalam aplikasi diperiksa otomatis, dan APK yang tidak cocok ditolak.
+
+Untuk memeriksa sendiri, cocokkan hasil `sha256sum PolinemaLMS.apk` dengan isi `SHA256SUMS.txt` di rilis yang sama.
 </details>
 
-## Membuat rilis
+## Lisensi
 
-Rilis dibangun oleh GitHub Actions (`.github/workflows/release.yml`) saat tag versi dikirim.
-
-1. Isi empat *secret* repositori (**Settings → Secrets and variables → Actions**), cukup sekali:
-
-   | Secret | Isi |
-   |---|---|
-   | `RELEASE_KEYSTORE_BASE64` | Berkas keystore dalam base64 (`base64 -i polinema-release.jks`) |
-   | `RELEASE_KEYSTORE_PASSWORD` | Password keystore |
-   | `RELEASE_KEY_ALIAS` | Alias kunci |
-   | `RELEASE_KEY_PASSWORD` | Password kunci |
-
-2. Pastikan pemeriksaan di `main` hijau, lalu kirim tag: `git tag v2.2.0 && git push origin v2.2.0`.
-3. APK, `SHA256SUMS.txt`, dan catatan rilis (diambil dari pesan commit) muncul di halaman Releases.
-
-Simpan salinan keystore di luar laptop. Tanpa kunci yang sama, pengguna tidak bisa memperbarui aplikasi. Untuk membaca laporan crash versi rilis, unduh artefak `mapping-<tag>` dari halaman workflow (disimpan 90 hari) lalu jalankan `retrace mapping.txt crash.txt`.
+Kode aplikasi ini memakai [lisensi MIT](LICENSE): bebas dipakai, diubah, dan dibagikan selama pemberitahuan hak cipta dan teks lisensinya tetap disertakan. Font Nunito dan pustaka pihak ketiga mengikuti lisensinya masing-masing. Nama Politeknik Negeri Malang adalah milik pemiliknya dan tidak termasuk dalam lisensi ini.
 
 ---
 
