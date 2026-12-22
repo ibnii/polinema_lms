@@ -5,21 +5,23 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import java.io.Closeable
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.Closeable
-import java.io.File
 
 /**
  * Pembungkus [PdfRenderer] yang aman dipakai dari coroutine: PdfRenderer tidak thread-safe dan
  * hanya boleh membuka satu halaman sekaligus, jadi semua akses diserialkan lewat [mutex].
  * Bitmap halaman di-cache (LRU berbasis byte) dan dirender ulang hanya saat resolusi naik.
  */
-class PdfDocumentHolder(file: File) : Closeable {
-    private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(pfd)
+class PdfDocumentHolder private constructor(
+    private val pfd: ParcelFileDescriptor,
+    private val renderer: PdfRenderer,
+) : Closeable {
     private val mutex = Mutex()
     private var closed = false
 
@@ -27,7 +29,8 @@ class PdfDocumentHolder(file: File) : Closeable {
 
     /** Rasio tinggi/lebar tiap halaman, dibaca sekali agar placeholder punya ukuran tepat. */
     val aspectRatios: List<Float> = (0 until pageCount).map { i ->
-        renderer.openPage(i).use { page -> page.width.toFloat() / page.height.coerceAtLeast(1) }
+        runCatching { renderer.openPage(i).use { page -> page.width.toFloat() / page.height.coerceAtLeast(1) } }
+            .getOrNull()?.takeIf { it > 0f } ?: A4_RATIO
     }
 
     private val cache = object : LruCache<Int, Bitmap>(48 * 1024 * 1024) {
@@ -51,16 +54,25 @@ class PdfDocumentHolder(file: File) : Closeable {
             if (cached.width >= width * 0.85f) return cached
         }
         return withContext(Dispatchers.IO) {
-            renderer.openPage(index).use { page ->
-                val height = (width / (page.width.toFloat() / page.height.coerceAtLeast(1))).toInt().coerceAtLeast(1)
-                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(Color.WHITE)
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                cache.put(index, bmp)
-                bmp
+            try {
+                renderPage(index, width)
+            } catch (_: Exception) {
+                null // halaman rusak: halaman lain tetap bisa dibaca
+            } catch (_: OutOfMemoryError) {
+                null
             }
         }
     }
+
+    private fun renderPage(index: Int, width: Int): Bitmap =
+        renderer.openPage(index).use { page ->
+            val height = (width / (page.width.toFloat() / page.height.coerceAtLeast(1))).toInt().coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(Color.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            cache.put(index, bmp)
+            bmp
+        }
 
     /** Aman dipanggil dari main thread; bila render sedang berjalan, pelepasan ditunda sampai selesai. */
     override fun close() {
@@ -85,7 +97,26 @@ class PdfDocumentHolder(file: File) : Closeable {
         runCatching { pfd.close() }
     }
 
-    private companion object {
-        const val MAX_RENDER_WIDTH = 2_400
+    companion object {
+        private const val MAX_RENDER_WIDTH = 2_400
+        private const val A4_RATIO = 210f / 297f
+
+        /** Membaca ukuran semua halaman, jadi dijalankan di latar. Null bila PDF rusak atau terkunci. */
+        suspend fun open(file: File): PdfDocumentHolder? {
+            var opened: PdfDocumentHolder? = null
+            return try {
+                withContext(Dispatchers.IO) { openBlocking(file).also { opened = it } }
+            } catch (e: CancellationException) {
+                opened?.close() // layar ditutup tepat saat berkas selesai dibuka
+                throw e
+            }
+        }
+
+        private fun openBlocking(file: File): PdfDocumentHolder? {
+            val pfd = runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull() ?: return null
+            return runCatching { PdfDocumentHolder(pfd, PdfRenderer(pfd)) }
+                .onFailure { runCatching { pfd.close() } }
+                .getOrNull()
+        }
     }
 }

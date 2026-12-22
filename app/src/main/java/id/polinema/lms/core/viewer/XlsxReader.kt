@@ -1,12 +1,13 @@
 package id.polinema.lms.core.viewer
 
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
-import org.jsoup.parser.Parser
+import id.polinema.lms.core.network.HasUserMessage
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.parser.Parser
 
 data class SheetData(
     val name: String,
@@ -15,6 +16,8 @@ data class SheetData(
 )
 
 data class WorkbookData(val sheets: List<SheetData>)
+
+class SpreadsheetException(message: String) : IOException(message), HasUserMessage
 
 /**
  * Pembaca `.xlsx` ringan (Office Open XML = ZIP berisi XML) tanpa dependensi tambahan.
@@ -28,12 +31,15 @@ class XlsxReader(
     private val maxRows: Int = 1_000,
     private val maxCols: Int = 50,
     private val maxEntryBytes: Long = 25L * 1024 * 1024,
+    /** Batas seluruh bagian yang dibaca; satu berkas bisa berisi ratusan sheet. */
+    private val maxTotalBytes: Long = 60L * 1024 * 1024,
 ) {
 
     fun read(file: File): WorkbookData = file.inputStream().use { read(it) }
 
     fun read(input: InputStream): WorkbookData {
         val entries = HashMap<String, String>()
+        var remaining = maxTotalBytes
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -41,10 +47,14 @@ class XlsxReader(
                 val wanted = name == "xl/workbook.xml" || name == "xl/sharedStrings.xml" ||
                     name == "xl/_rels/workbook.xml.rels" ||
                     (name.startsWith("xl/worksheets/") && name.endsWith(".xml"))
-                if (wanted && !entry.isDirectory) entries[name] = readLimited(zip, name)
+                if (wanted && !entry.isDirectory) {
+                    val (text, size) = readLimited(zip, minOf(maxEntryBytes, remaining))
+                    entries[name] = text
+                    remaining -= size
+                }
             }
         }
-        val workbook = entries["xl/workbook.xml"] ?: throw IOException("Bukan berkas .xlsx yang valid (workbook.xml tidak ada)")
+        val workbook = entries["xl/workbook.xml"] ?: throw SpreadsheetException("Berkas ini bukan .xlsx yang valid.")
         val shared = entries["xl/sharedStrings.xml"]?.let { parseSharedStrings(xml(it)) }.orEmpty()
         val rels = entries["xl/_rels/workbook.xml.rels"]?.let { xml(it) }
             ?.select("Relationship")
@@ -60,7 +70,7 @@ class XlsxReader(
         return WorkbookData(sheets)
     }
 
-    private fun readLimited(zip: ZipInputStream, name: String): String {
+    private fun readLimited(zip: ZipInputStream, limit: Long): Pair<String, Long> {
         val buf = java.io.ByteArrayOutputStream()
         val chunk = ByteArray(16 * 1024)
         var total = 0L
@@ -68,10 +78,10 @@ class XlsxReader(
             val n = zip.read(chunk)
             if (n < 0) break
             total += n
-            if (total > maxEntryBytes) throw IOException("Bagian \"$name\" terlalu besar untuk dipratinjau")
+            if (total > limit) throw SpreadsheetException("Spreadsheet terlalu besar untuk dipratinjau. Buka dengan aplikasi lain.")
             buf.write(chunk, 0, n)
         }
-        return buf.toString(Charsets.UTF_8.name())
+        return buf.toString(Charsets.UTF_8.name()) to total
     }
 
     private fun normalizeTarget(target: String): String {

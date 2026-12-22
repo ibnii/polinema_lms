@@ -26,7 +26,7 @@ class PolinemaHttpClientTest {
 
     @Test
     fun neverSendsPolinemaCookiesToNonAllowlistedHost() {
-        val jar = PersistentCookieJar(
+        val jar = CampusCookieJar(
             allowedHosts = setOf("lmsslc.polinema.ac.id", "slc.polinema.ac.id", "siakad.polinema.ac.id"),
         )
         jar.seedCookies(
@@ -37,7 +37,7 @@ class PolinemaHttpClientTest {
 
         server.enqueue(MockResponse().setBody("ok"))
         val url = server.url("/leak-check").toString() // localhost is NOT allowlisted
-        client.getBlocking(url)
+        kotlinx.coroutines.runBlocking { client.get(url) }
 
         val recorded = server.takeRequest()
         assertNull(recorded.getHeader("Cookie"))
@@ -45,7 +45,7 @@ class PolinemaHttpClientTest {
 
     @Test
     fun sendsScopedCookiesWhenHostIsInAllowlist() {
-        val jar = PersistentCookieJar(
+        val jar = CampusCookieJar(
             allowedHosts = setOf("127.0.0.1", "localhost"),
         )
         jar.seedHostCookie("localhost", "MoodleSession=secret999")
@@ -54,7 +54,7 @@ class PolinemaHttpClientTest {
 
         server.enqueue(MockResponse().setBody("ok"))
         val url = server.url("/course/view.php?id=10").toString()
-        val res = client.getBlocking(url)
+        val res = kotlinx.coroutines.runBlocking { client.get(url) }
 
         val recorded = server.takeRequest()
         val cookie = recorded.getHeader("Cookie").orEmpty()
@@ -64,7 +64,7 @@ class PolinemaHttpClientTest {
 
     @Test
     fun dropsExpiredCookiesAndClearsSingleHost() {
-        val jar = PersistentCookieJar(
+        val jar = CampusCookieJar(
             allowedHosts = setOf("127.0.0.1", "localhost", "slc.polinema.ac.id", "siakad.polinema.ac.id"),
         )
         val client = PolinemaHttpClient(cookieJar = jar)
@@ -76,7 +76,7 @@ class PolinemaHttpClientTest {
         )
         val url = server.url("/").toString()
         val host = server.url("/").host
-        client.getBlocking(url)
+        kotlinx.coroutines.runBlocking { client.get(url) }
         assertEquals("", jar.exportHeaderForHost(host))
 
         jar.seedHostCookie("slc.polinema.ac.id", "POLIMASPADA=old")

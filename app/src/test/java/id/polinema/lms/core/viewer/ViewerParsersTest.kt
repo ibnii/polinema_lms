@@ -126,4 +126,56 @@ class ViewerParsersTest {
         assertEquals("AB", XlsxReader.columnLabel(27))
         assertEquals("Z", XlsxReader.columnLabel(25))
     }
+
+    /** Poin 56 */
+    @Test
+    fun rejectsWorkbookWhoseSheetsTogetherAreTooLarge() {
+        val sheets = (1..6).map { "xl/worksheets/sheet$it.xml" to "x".repeat(1_000) }.toTypedArray()
+        val thrown = runCatching {
+            XlsxReader(maxEntryBytes = 2_000, maxTotalBytes = 5_000).read(ByteArrayInputStream(xlsx("xl/workbook.xml" to "<workbook/>", *sheets)))
+        }.exceptionOrNull()
+        assertTrue("$thrown", thrown is SpreadsheetException)
+    }
+
+    /** Poin 19 */
+    @Test
+    fun veryTallImagesAreScaledByPixelCount() {
+        assertEquals(1, BitmapDecoder.sampleSize(1_080, 2_400, 2_048))
+        assertEquals(2, BitmapDecoder.sampleSize(4_096, 3_000, 2_048))
+        val sample = BitmapDecoder.sampleSize(1_080, 60_000, 2_048)
+        assertTrue("$sample", (1_080L / sample) * (60_000L / sample) <= 12_000_000L)
+    }
+
+    /** Poin 14: nama tanpa ekstensi, isinya PDF. */
+    @Test
+    fun kindIsDetectedFromContentWhenTheNameDoesNotHelp() {
+        fun file(vararg bytes: Int) = java.io.File.createTempFile("berkas", "").apply { writeBytes(ByteArray(bytes.size) { bytes[it].toByte() }); deleteOnExit() }
+        assertEquals(FileViewerKind.PDF, FileViewerKind.detect(file(0x25, 0x50, 0x44, 0x46, 0x2d, 0x31), "Modul Pertemuan 3"))
+        assertEquals(FileViewerKind.IMAGE, FileViewerKind.detect(file(0xff, 0xd8, 0xff, 0xe0), "Foto papan"))
+        assertEquals(FileViewerKind.OTHER, FileViewerKind.detect(file(), "kosong"))
+        assertEquals(FileViewerKind.OTHER, FileViewerKind.detect(file(1, 2, 3), "arsip.rar"))
+    }
+
+    /** Poin 48 */
+    @Test
+    fun nestedListsKeepTheirLevelAndImagesInsideAreShown() {
+        val img = "https://lmsslc.polinema.ac.id/pluginfile.php/1/a.png"
+        val html = """<ol><li>Satu<ul><li>Anak</li></ul></li><li>Dua <img src="$img" alt="langkah"></li><li>Tiga</li></ol>"""
+        val blocks = HtmlBlockParser.parse(html)
+        val first = blocks[0] as HtmlBlock.ListBlock
+        assertEquals(listOf("Satu", "Anak", "Dua"), first.items.map { spans -> spans.joinToString("") { it.text } })
+        assertEquals(listOf(0, 1, 0), first.levels)
+        assertEquals(listOf("1.", "•", "2."), first.markers)
+        assertEquals(HtmlBlock.Image(img, "langkah"), blocks[1])
+        assertEquals(listOf("3."), (blocks[2] as HtmlBlock.ListBlock).markers)
+    }
+
+    @Test
+    fun imagesInsideTableCellsFollowTheTable() {
+        val img = "https://lmsslc.polinema.ac.id/pluginfile.php/1/b.png"
+        val blocks = HtmlBlockParser.parse("""<table><tr><td>Hasil</td><td><img src="$img" alt="output"></td></tr></table>""")
+        assertTrue(blocks[0] is HtmlBlock.Table)
+        assertEquals(listOf(HtmlBlock.Image(img, "output")), blocks.drop(1))
+        assertEquals(1, HtmlBlockParser.parse("""<table><tr><td><img src="$img" alt=""></td></tr></table>""").count { it is HtmlBlock.Image })
+    }
 }

@@ -191,6 +191,17 @@ class MoodleCourseScraper(
             return FolderModuleData(cmid = cmid, title = title, files = files)
         }
 
+        /** Berkas di halaman perantara `mod/resource` (tautan, bingkai PDF, atau gambar), atau null. */
+        fun findResourceFile(html: String, pageUrl: String): String? {
+            val doc = Jsoup.parse(html, pageUrl)
+            val candidates = doc.select(
+                ".resourceworkaround a[href], object[data], iframe[src], embed[src], .resourcecontent img[src], [role=main] a[href]",
+            )
+            return candidates.asSequence()
+                .map { el -> listOf("href", "data", "src").map(el::absUrl).firstOrNull(String::isNotBlank).orEmpty() }
+                .firstOrNull { it.contains("/pluginfile.php/") && MoodleUrlSecurity.safeResolveMoodleUrl(it, pageUrl).isNotBlank() }
+        }
+
         fun parsePageModule(html: String, cmid: String): PageModuleData {
             val doc = Jsoup.parse(html)
             val title = doc.selectFirst("[role=main] h2")?.text()?.trim()

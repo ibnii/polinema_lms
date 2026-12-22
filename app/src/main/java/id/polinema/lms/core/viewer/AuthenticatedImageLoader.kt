@@ -1,7 +1,6 @@
 package id.polinema.lms.core.viewer
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.LruCache
 import id.polinema.lms.core.network.SessionCoordinator
 import id.polinema.lms.core.scraper.MoodleUrlSecurity
@@ -44,19 +43,10 @@ class AuthenticatedImageLoader(
             if (!file.exists() || file.length() == 0L) {
                 coordinator.downloadAuthenticatedFile(url, file).getOrNull() ?: return@withLock null
             }
-            val bmp = withContext(Dispatchers.IO) { decodeSampled(file) } ?: return@withLock null
+            val bmp = withContext(Dispatchers.IO) { BitmapDecoder.decode(file, maxWidthPx) } ?: return@withLock null
             memory.put(url, bmp)
             bmp
         }
-    }
-
-    private fun decodeSampled(file: File): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxWidthPx) sample *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun sha1(s: String): String =

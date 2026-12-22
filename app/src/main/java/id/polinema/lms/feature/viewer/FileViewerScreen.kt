@@ -1,16 +1,11 @@
 package id.polinema.lms.feature.viewer
 
-import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -35,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +38,6 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,15 +58,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
+import id.polinema.lms.core.network.UserErrors
 import id.polinema.lms.core.ui.theme.PolinemaTheme
+import id.polinema.lms.core.viewer.BitmapDecoder
 import id.polinema.lms.core.viewer.FileViewerKind
 import id.polinema.lms.core.viewer.PdfDocumentHolder
 import id.polinema.lms.core.viewer.WorkbookData
 import id.polinema.lms.core.viewer.XlsxReader
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Viewer in-app untuk berkas materi/lampiran: PDF, spreadsheet `.xlsx`, dan gambar. */
 @Composable
@@ -86,7 +79,7 @@ fun FileViewerScreen(
     val colors = PolinemaTheme.colors
     val context = LocalContext.current
     val file = remember(path) { File(path) }
-    val kind = remember(displayName) { FileViewerKind.of(displayName) }
+    val kind = remember(path, displayName) { FileViewerKind.detect(file, displayName) }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.ground)) {
         Row(
@@ -104,7 +97,7 @@ fun FileViewerScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { openExternally(context, file) }) {
+            IconButton(onClick = { openExternally(context, file, chooserTitle = "Buka dengan") }) {
                 Icon(Icons.Outlined.OpenInNew, contentDescription = "Buka dengan aplikasi lain")
             }
         }
@@ -123,7 +116,7 @@ fun FileViewerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("Pratinjau belum tersedia untuk jenis berkas ini.", color = colors.textSecondary)
-                OutlinedButton(onClick = { openExternally(context, file) }) { Text("Buka dengan aplikasi lain") }
+                OutlinedButton(onClick = { openExternally(context, file, chooserTitle = "Buka dengan") }) { Text("Buka dengan aplikasi lain") }
             }
         }
     }
@@ -136,20 +129,30 @@ private fun Message(text: String) {
     }
 }
 
+@Composable
+private fun LoadingBox() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = PolinemaTheme.colors.primaryBlue)
+    }
+}
+
 // ---------------------------------------------------------------------------------------- PDF
 
 private const val MIN_ZOOM = 1f
-private const val MAX_ZOOM = 4f
+private const val MAX_ZOOM = 6f
 
 @Composable
 private fun PdfViewer(file: File) {
     val colors = PolinemaTheme.colors
-    val holderResult = remember(file) { runCatching { PdfDocumentHolder(file) } }
-    DisposableEffect(holderResult) { onDispose { holderResult.getOrNull()?.close() } }
-    val holder = holderResult.getOrNull()
-    if (holder == null) {
-        Message("PDF tidak dapat dibuka (mungkin terenkripsi atau rusak).")
-        return
+    val opened by produceState<Loadable<PdfDocumentHolder>>(Loadable.Loading, file) {
+        val holder = PdfDocumentHolder.open(file)
+        value = if (holder == null) Loadable.Failed("PDF tidak dapat dibuka (mungkin terkunci atau rusak).") else Loadable.Ready(holder)
+        awaitDispose { holder?.close() }
+    }
+    val holder = when (val current = opened) {
+        Loadable.Loading -> return LoadingBox()
+        is Loadable.Failed -> return Message(current.message)
+        is Loadable.Ready -> current.value
     }
 
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -189,8 +192,9 @@ private fun PdfViewer(file: File) {
                 itemsIndexed(holder.aspectRatios) { index, ratio ->
                     // Resolusi dibulatkan per 25% zoom agar tidak merender ulang di setiap frame pinch.
                     val bucketWidth = ((renderWidthPx / maxOf(zoom, 1f)) * (Math.ceil(zoom * 4.0) / 4.0)).toInt()
-                    val page by produceState<Bitmap?>(null, index, bucketWidth) {
-                        value = holder.render(index, bucketWidth)
+                    val page by produceState<Loadable<Bitmap>>(Loadable.Loading, index, bucketWidth) {
+                        value = holder.render(index, bucketWidth)?.let { Loadable.Ready(it) }
+                            ?: Loadable.Failed("Halaman ${index + 1} tidak bisa ditampilkan.")
                     }
                     Box(
                         Modifier
@@ -200,16 +204,15 @@ private fun PdfViewer(file: File) {
                             .border(1.dp, colors.hairline),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val bmp = page
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
+                        when (val current = page) {
+                            is Loadable.Ready -> Image(
+                                bitmap = current.value.asImageBitmap(),
                                 contentDescription = "Halaman ${index + 1}",
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        } else {
-                            CircularProgressIndicator(color = colors.primaryBlue)
+                            is Loadable.Failed -> Message(current.message)
+                            Loadable.Loading -> CircularProgressIndicator(color = colors.primaryBlue)
                         }
                     }
                 }
@@ -243,13 +246,11 @@ private fun SpreadsheetViewer(file: File) {
     val state by produceState<Loadable<WorkbookData>>(Loadable.Loading, file) {
         value = withContext(Dispatchers.IO) {
             runCatching { XlsxReader().read(file) }
-                .fold({ Loadable.Ready(it) }, { Loadable.Failed(it.message ?: "Spreadsheet tidak dapat dibaca.") })
+                .fold({ Loadable.Ready(it) }, { Loadable.Failed(UserErrors.message(it, "Spreadsheet tidak dapat dibaca.")) })
         }
     }
     when (val s = state) {
-        Loadable.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = colors.primaryBlue)
-        }
+        Loadable.Loading -> LoadingBox()
         is Loadable.Failed -> Message(s.message)
         is Loadable.Ready -> {
             val sheets = s.value.sheets
@@ -336,14 +337,14 @@ private fun SheetCell(text: String, width: androidx.compose.ui.unit.Dp, header: 
 @Composable
 private fun ImageViewer(file: File) {
     val colors = PolinemaTheme.colors
-    val bitmap by produceState<Bitmap?>(null, file) {
-        value = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 2_048) sample *= 2
-            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-        }
+    val state by produceState<Loadable<Bitmap>>(Loadable.Loading, file) {
+        val decoded = withContext(Dispatchers.IO) { BitmapDecoder.decode(file, maxWidth = 2_048) }
+        value = decoded?.let { Loadable.Ready(it) } ?: Loadable.Failed("Gambar tidak bisa dibuka (mungkin rusak).")
+    }
+    val bmp = when (val current = state) {
+        Loadable.Loading -> return LoadingBox()
+        is Loadable.Failed -> return Message(current.message)
+        is Loadable.Ready -> current.value
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -352,29 +353,13 @@ private fun ImageViewer(file: File) {
         offset = if (scale <= 1f) Offset.Zero else offset + panChange
     }
     Box(Modifier.fillMaxSize().transformable(transform), contentAlignment = Alignment.Center) {
-        val bmp = bitmap
-        if (bmp == null) {
-            CircularProgressIndicator(color = colors.primaryBlue)
-        } else {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
-            )
-        }
-    }
-}
-
-private fun openExternally(context: Context, file: File) {
-    runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(Intent.createChooser(intent, "Buka dengan").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = "Gambar ${file.name}",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+        )
     }
 }

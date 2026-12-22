@@ -1,8 +1,24 @@
 package id.polinema.lms.core.network
 
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
@@ -11,22 +27,13 @@ import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
-import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
-import java.io.IOException
-import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import okhttp3.Response
 
 data class HttpResponseData(
     val code: Int,
@@ -41,11 +48,15 @@ data class MultipartFilePart(
     val fieldName: String,
     val fileName: String,
     val mimeType: String,
-    val bytes: ByteArray,
+    val source: UploadSource,
 )
 
+/** Server membalas halaman, bukan berkas (mis. halaman perantara `mod/resource`). */
+class HtmlInsteadOfFileException(val html: String, val finalUrl: String) :
+    Exception("Moodle menampilkan halaman, bukan berkas. Buka lewat Moodle di browser."), HasUserMessage
+
 class PolinemaHttpClient(
-    val cookieJar: PersistentCookieJar = PersistentCookieJar(),
+    val cookieJar: CampusCookieJar = CampusCookieJar(),
     followRedirects: Boolean = true,
     trustManager: X509TrustManager? = null,
     retryInterceptor: Interceptor? = TransientRetryInterceptor(),
@@ -86,27 +97,6 @@ class PolinemaHttpClient(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-
-    fun getBlocking(
-        url: String,
-        headers: Map<String, String> = emptyMap(),
-        followRedirects: Boolean = true,
-    ): HttpResponseData {
-        val builder = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .get()
-        for ((k, v) in headers) builder.header(k, v)
-        val activeClient = if (followRedirects) client else noRedirectClient
-        activeClient.newCall(builder.build()).execute().use { res ->
-            return HttpResponseData(
-                code = res.code,
-                finalUrl = res.request.url.toString(),
-                body = res.body?.string().orEmpty(),
-                locationHeader = res.header("Location"),
-            )
-        }
-    }
 
     suspend fun get(
         url: String,
@@ -174,11 +164,7 @@ class PolinemaHttpClient(
             mpBuilder.addFormDataPart(
                 file.fieldName,
                 file.fileName,
-                if (onProgress != null) {
-                    ProgressRequestBody(file.bytes, mediaType, onProgress)
-                } else {
-                    file.bytes.toRequestBody(mediaType)
-                },
+                ProgressRequestBody(file.source, mediaType, onProgress ?: { _, _ -> }),
             )
         }
         val reqBuilder = Request.Builder()
@@ -205,77 +191,125 @@ class PolinemaHttpClient(
     /**
      * @param reuseCached tanya server dengan ETag tersimpan: bila isinya sama (304), atau server tidak
      *   terjangkau, [targetFile] yang sudah ada dipakai lagi tanpa mengunduh ulang.
+     * @param nameFor nama akhir berkas menurut respons; null = tetap [targetFile].
+     * @param onProgress bagian yang sudah diunduh (0..1), atau null bila server tidak menyebut ukurannya.
      */
     suspend fun downloadToFile(
         url: String,
         targetFile: File,
         maxBytes: Long = MAX_DOWNLOAD_BYTES,
         reuseCached: Boolean = false,
-    ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            targetFile.parentFile?.mkdirs()
-            val etagFile = File(targetFile.path + ".etag")
-            val hasCached = reuseCached && targetFile.length() > 0L
-            val cachedEtag = if (hasCached && etagFile.exists()) etagFile.readText().ifBlank { null } else null
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .get()
-                .apply { if (cachedEtag != null) header("If-None-Match", cachedEtag) }
-                .build()
-            // Tulis ke berkas sementara dulu: unduhan yang terputus tidak meninggalkan berkas
-            // setengah jadi yang nanti dianggap cache valid.
-            val partial = File(targetFile.path + ".part")
+        nameFor: ((finalUrl: String, disposition: String?, contentType: String?) -> String)? = null,
+        onProgress: (Float?) -> Unit = {},
+    ): Result<File> = try {
+        Result.success(downloadOrThrow(url, targetFile, maxBytes, reuseCached, nameFor, onProgress))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    private suspend fun downloadOrThrow(
+        url: String,
+        targetFile: File,
+        maxBytes: Long,
+        reuseCached: Boolean,
+        nameFor: ((String, String?, String?) -> String)?,
+        onProgress: (Float?) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        targetFile.parentFile?.mkdirs()
+        val etagFile = File(targetFile.path + DownloadPaths.ETAG_SUFFIX)
+        val hasCached = reuseCached && targetFile.length() > 0L
+        val cachedEtag = if (hasCached && etagFile.exists()) etagFile.readText().ifBlank { null } else null
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .apply { if (cachedEtag != null) header("If-None-Match", cachedEtag) }
+            .build()
+        // Tulis ke berkas sementara dulu: unduhan yang terputus tidak meninggalkan berkas
+        // setengah jadi yang nanti dianggap cache valid.
+        val partial = File(targetFile.path + DownloadPaths.PARTIAL_SUFFIX)
+        val call = client.newCall(request)
+        // Pembacaan OkHttp memblokir thread: putuskan sambungannya begitu coroutine dibatalkan.
+        val canceller = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val response = try {
-                    client.newCall(req).execute()
-                } catch (e: IOException) {
-                    if (hasCached) return@runCatching targetFile
-                    throw e
-                }
-                val etag = response.use { res ->
-                    if (cachedEtag != null && res.code == 304) return@runCatching targetFile
-                    // Moodle membandingkan hash isinya persis, tanpa awalan "W/" dari proxy.
-                    val newEtag = res.header("ETag")?.removePrefix("W/")
-                    // Server kampus sering membalas 200 (bukan 304) walau isinya sama: cukup baca header-nya.
-                    if (cachedEtag != null && res.isSuccessful && newEtag == cachedEtag) return@runCatching targetFile
-                    if (res.request.url.toString().contains("/login/index.php", ignoreCase = true) || res.code == 401) {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            val response = try {
+                call.execute()
+            } catch (e: IOException) {
+                ensureActive()
+                if (hasCached) return@withContext reused(targetFile)
+                throw e
+            }
+            response.use { res ->
+                if (cachedEtag != null && res.code == 304) return@withContext reused(targetFile)
+                // Moodle membandingkan hash isinya persis, tanpa awalan "W/" dari proxy.
+                val newEtag = res.header("ETag")?.removePrefix("W/")
+                // Server kampus sering membalas 200 (bukan 304) walau isinya sama: cukup baca header-nya.
+                if (cachedEtag != null && res.isSuccessful && newEtag == cachedEtag) return@withContext reused(targetFile)
+                val finalUrl = res.request.url.toString()
+                if (finalUrl.contains("/login/index.php", ignoreCase = true) || res.code == 401) throw SessionExpiredException()
+                if (res.code == 404) error("Berkas ini tidak ada lagi di Moodle.")
+                if (!res.isSuccessful) error("Gagal mengunduh berkas (HTTP ${res.code}).")
+                val body = res.body ?: error("Respons unduhan kosong.")
+                val contentType = res.header("Content-Type")
+                val disposition = res.header("Content-Disposition")
+                if (contentType.orEmpty().contains("text/html", ignoreCase = true) && disposition == null) {
+                    val html = body.source().apply { request(MAX_HTML_BYTES) }.buffer.snapshot().utf8()
+                    if (html.contains("/login/index.php", ignoreCase = true) && !html.contains("/login/logout.php")) {
                         throw SessionExpiredException()
                     }
-                    if (!res.isSuccessful) error("Gagal mengunduh berkas (HTTP ${res.code})")
-                    val contentType = res.header("Content-Type").orEmpty()
-                    if (contentType.contains("text/html", ignoreCase = true)) {
-                        val html = res.body?.string().orEmpty()
-                        if (html.contains("/login/index.php", ignoreCase = true)) {
-                            throw SessionExpiredException()
-                        }
-                        error("Server mengembalikan halaman HTML, bukan berkas.")
-                    }
-                    val body = res.body ?: error("Respon unduhan kosong")
-                    if (body.contentLength() > maxBytes) error(tooLargeMessage(maxBytes))
-                    partial.outputStream().use { out ->
-                        body.byteStream().use { input ->
-                            val buffer = ByteArray(64 * 1024)
-                            var total = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                total += read
-                                if (total > maxBytes) error(tooLargeMessage(maxBytes))
-                                out.write(buffer, 0, read)
-                            }
-                        }
-                    }
-                    newEtag
+                    throw HtmlInsteadOfFileException(html, finalUrl)
                 }
+                val total = body.contentLength()
+                if (total > maxBytes) error(tooLargeMessage(maxBytes))
+                partial.outputStream().use { out ->
+                    body.byteStream().use { input -> copyWithProgress(input, out, total, maxBytes, onProgress) }
+                }
+                val finalFile = nameFor?.invoke(finalUrl, disposition, contentType)
+                    ?.let { File(targetFile.parentFile, DownloadPaths.safeFileName(it, targetFile.name)) } ?: targetFile
                 etagFile.delete()
                 targetFile.delete()
-                if (!partial.renameTo(targetFile)) error("Gagal menyimpan berkas unduhan.")
-                if (etag != null) etagFile.writeText(etag)
-            } finally {
-                partial.delete()
+                finalFile.delete()
+                if (!partial.renameTo(finalFile)) error("Gagal menyimpan berkas unduhan.")
+                if (newEtag != null) File(finalFile.path + DownloadPaths.ETAG_SUFFIX).writeText(newEtag)
+                finalFile
             }
-            targetFile
+        } catch (e: IOException) {
+            // Sambungan yang diputus pembatalan muncul sebagai IOException biasa.
+            ensureActive()
+            throw e
+        } finally {
+            canceller.cancel()
+            partial.delete()
+        }
+    }
+
+    /** Tandai baru dipakai, supaya pembersih cache membuang yang lama lebih dulu. */
+    private fun reused(file: File): File = file.also { it.setLastModified(System.currentTimeMillis()) }
+
+    private fun copyWithProgress(input: InputStream, out: OutputStream, total: Long, maxBytes: Long, onProgress: (Float?) -> Unit) {
+        val buffer = ByteArray(64 * 1024)
+        var done = 0L
+        var lastPercent = -1
+        onProgress(if (total > 0) 0f else null)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            done += read
+            if (done > maxBytes) error(tooLargeMessage(maxBytes))
+            out.write(buffer, 0, read)
+            val percent = if (total > 0) (done * 100 / total).toInt() else lastPercent
+            if (percent != lastPercent) {
+                lastPercent = percent
+                onProgress(done.toFloat() / total)
+            }
         }
     }
 
@@ -313,6 +347,7 @@ class PolinemaHttpClient(
         /** Batas satu unduhan agar penyimpanan HP tidak penuh oleh berkas tak terduga. */
         const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
 
+        private const val MAX_HTML_BYTES = 2L * 1024 * 1024
         private const val MAX_REQUESTS_PER_HOST = 10
         private const val PAGE_CONNECT_TIMEOUT_SECONDS = 10L
         private const val PAGE_READ_TIMEOUT_SECONDS = 15L

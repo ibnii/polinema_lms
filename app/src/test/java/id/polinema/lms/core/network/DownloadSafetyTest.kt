@@ -1,5 +1,6 @@
 package id.polinema.lms.core.network
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -25,7 +26,7 @@ class DownloadSafetyTest {
     @Before
     fun setUp() {
         server = MockWebServer().apply { start() }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
         client = PolinemaHttpClient(jar, retryInterceptor = null)
     }
 
@@ -124,5 +125,41 @@ class DownloadSafetyTest {
         assertFalse(DownloadPaths.isImmutable("$base/pluginfile.php/12/mod_resource/content/0/Materi.pdf"))
         assertFalse(DownloadPaths.isImmutable("$base/pluginfile.php/12/assignsubmission_file/submission_files/9/a.pdf"))
         assertFalse(DownloadPaths.isImmutable("$base/mod/resource/view.php?id=5"))
+    }
+
+    /** Poin 14 */
+    @Test
+    fun fileNameComesFromTheServerNotTheActivityTitle() {
+        val view = "https://lmsslc.polinema.ac.id/mod/resource/view.php?id=5"
+        val file = "https://lmsslc.polinema.ac.id/pluginfile.php/1/mod_resource/content/2/Modul%20C%2B%2B.pdf?forcedownload=1"
+        assertEquals("Bab 3.pdf", DownloadPaths.resolveName("Modul", "attachment; filename=\"Bab 3.pdf\"", view, "application/pdf"))
+        assertEquals("Ringkasan é.pdf", DownloadPaths.resolveName("Modul", "inline; filename=\"x\"; filename*=UTF-8''Ringkasan%20%C3%A9.pdf", view, null))
+        assertEquals("Modul C++.pdf", DownloadPaths.resolveName("Modul", null, file, "application/octet-stream"))
+        assertEquals("Modul Pertemuan 3.pdf", DownloadPaths.resolveName("Modul Pertemuan 3", null, view, "application/pdf; charset=binary"))
+        assertEquals("tugas.docx", DownloadPaths.resolveName("tugas.docx", null, view, "application/pdf"))
+        assertEquals("Bab 1.2 Pengantar", DownloadPaths.resolveName("Bab 1.2 Pengantar", null, view, "application/octet-stream"))
+    }
+
+    /** Poin 17 */
+    @Test
+    fun cancellingStopsTheTransferQuicklyAndLeavesNoFile() = kotlinx.coroutines.runBlocking {
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/pdf").setBody(Buffer().write(ByteArray(400_000)))
+                .throttleBody(20_000, 1, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        val target = File(tmp.root, "downloads/a/besar.pdf")
+        val progress = java.util.concurrent.CopyOnWriteArrayList<Float?>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            client.downloadToFile(server.url("/f").toString(), target, onProgress = { progress += it })
+        }
+        kotlinx.coroutines.withTimeout(5_000) { while (progress.none { (it ?: 0f) > 0f }) kotlinx.coroutines.delay(10) }
+        val started = System.nanoTime()
+        job.cancel()
+        job.join()
+        assertTrue("terlalu lama", System.nanoTime() - started < 2_000_000_000L)
+        assertTrue(job.isCancelled)
+        assertFalse(target.exists())
+        assertFalse(File(target.path + ".part").exists())
+        assertTrue(progress.all { it != null && it in 0f..1f })
     }
 }

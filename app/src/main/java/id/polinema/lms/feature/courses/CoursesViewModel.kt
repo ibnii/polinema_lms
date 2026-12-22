@@ -1,10 +1,6 @@
 package id.polinema.lms.feature.courses
 
-import id.polinema.lms.core.network.DownloadPaths
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.MeetingEntity
@@ -12,24 +8,26 @@ import id.polinema.lms.core.database.PageCache
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
 import id.polinema.lms.core.domain.TaskSyncEngine
+import id.polinema.lms.core.domain.minuteTicks
 import id.polinema.lms.core.model.ActivityType
 import id.polinema.lms.core.model.CourseActivity
 import id.polinema.lms.core.model.CourseMeeting
 import id.polinema.lms.core.model.FolderModuleData
 import id.polinema.lms.core.model.PageModuleData
-import id.polinema.lms.core.viewer.FileViewerKind
+import id.polinema.lms.core.network.UserErrors
+import id.polinema.lms.core.notification.RefreshController
 import id.polinema.lms.core.viewer.ViewerTarget
+import id.polinema.lms.feature.navigation.SessionViewModel
+import id.polinema.lms.feature.viewer.FileOpener
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -37,7 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
 
 object CourseMeetingMapper {
     private val json = Json { ignoreUnknownKeys = true }
@@ -77,7 +74,10 @@ data class CourseDetailUiState(
     val errorMessage: String? = null,
     val pagePreview: PageModuleData? = null,
     val folderPreview: FolderModuleData? = null,
-    val statusMessage: String? = null,
+    /** Halaman atau folder sedang dimuat. */
+    val busyLabel: String? = null,
+    /** Pesan gagal membuka materi; tetap tampil sampai ditutup atau dicoba lagi. */
+    val notice: String? = null,
     val viewerTarget: ViewerTarget? = null,
 ) {
     /** Disaring sebelum masuk daftar, supaya pertemuan tanpa tugas tidak menyisakan jarak kosong. */
@@ -98,17 +98,8 @@ data class CourseDetailUiState(
 
 class CoursesViewModel(
     private val container: AppContainer,
-) : ViewModel() {
-    private val refreshing = MutableStateFlow(false)
-    private val listError = MutableStateFlow<String?>(null)
-
-    /** Tiap menit, agar "Tugas besok" berganti jadi "Tugas hari ini" tanpa menunggu sinkron. */
-    private val minuteTicks = flow {
-        while (true) {
-            emit(Unit)
-            delay(60_000L)
-        }
-    }
+) : SessionViewModel(container) {
+    private val sync = RefreshController(viewModelScope, { container.taskSyncRunner }, "Gagal menyegarkan mata kuliah.")
 
     val listState: StateFlow<CoursesUiState> = combine(
         container.database.courseDao().observeCourses(),
@@ -116,10 +107,10 @@ class CoursesViewModel(
         combine(
             container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
             container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
-            minuteTicks,
+            minuteTicks(),
         ) { hidden, lastSync, _ -> HiddenTasks.parse(hidden) to lastSync?.toLongOrNull() },
-        refreshing,
-        listError,
+        sync.refreshing,
+        sync.error,
     ) { courses, tasks, (hidden, lastSyncMs), isSyncing, err ->
         val now = System.currentTimeMillis()
         CoursesUiState(
@@ -137,26 +128,7 @@ class CoursesViewModel(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun refreshCourses() {
-        if (refreshing.value) return
-        refreshing.value = true
-        listError.value = null
-        viewModelScope.launch {
-            try {
-                container.taskSyncEngine.syncTasks(
-                    verifyLimit = 6,
-                    forceVerify = true,
-                    onTasksReady = { refreshing.value = false },
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                listError.value = err.message ?: "Gagal menyegarkan mata kuliah."
-            } finally {
-                refreshing.value = false
-            }
-        }
-    }
+    fun refreshCourses() = sync.refresh(verifyLimit = 6)
 
     private var detailJob: Job? = null
     private var detailLoadedAtMs = 0L
@@ -165,12 +137,12 @@ class CoursesViewModel(
      * Buka matkul [courseId]. Kembali ke matkul yang sama (dari tugas atau penampil berkas) tidak
      * memuat ulang selama datanya masih baru, dan pertemuan yang dibuka tetap terbuka.
      */
-    fun loadCourseDetail(courseId: String) {
+    fun loadCourseDetail(courseId: String, force: Boolean = false) {
         val current = _detailState.value
         val sameCourse = current.courseId == courseId
         if (sameCourse && detailJob?.isActive == true) return
         val isFresh = System.currentTimeMillis() - detailLoadedAtMs <= PageCache.FRESH_MS
-        if (sameCourse && current.meetings.isNotEmpty() && current.errorMessage == null && isFresh) return
+        if (!force && sameCourse && current.meetings.isNotEmpty() && current.errorMessage == null && isFresh) return
 
         // Respons matkul sebelumnya tidak boleh menimpa matkul yang sekarang dibuka.
         detailJob?.cancel()
@@ -193,9 +165,9 @@ class CoursesViewModel(
                     it.copy(
                         isLoading = false,
                         errorMessage = if (it.meetings.isNotEmpty()) {
-                            "Menampilkan cache offline (${err.message ?: "gagal terhubung"})."
+                            "Menampilkan cache offline (${UserErrors.message(err, "gagal terhubung")})."
                         } else {
-                            err.message ?: "Gagal memuat pertemuan mata kuliah."
+                            UserErrors.message(err, "Gagal memuat pertemuan mata kuliah.")
                         },
                     )
                 }
@@ -232,74 +204,73 @@ class CoursesViewModel(
     fun toggleMeeting(meetingId: String) {
         val current = _detailState.value.expandedIds
         val next = if (current.contains(meetingId)) current - meetingId else current + meetingId
-        _detailState.value = _detailState.value.copy(expandedIds = next)
+        _detailState.update { it.copy(expandedIds = next) }
     }
 
     fun expandOrCollapseAll() {
         val allIds = _detailState.value.meetings.map { it.id }.toSet()
         val next = if (_detailState.value.expandedIds.size == allIds.size) emptySet() else allIds
-        _detailState.value = _detailState.value.copy(expandedIds = next)
+        _detailState.update { it.copy(expandedIds = next) }
     }
 
     fun toggleTasksOnly() {
-        _detailState.value = _detailState.value.copy(tasksOnly = !_detailState.value.tasksOnly)
+        _detailState.update { it.copy(tasksOnly = !_detailState.value.tasksOnly) }
     }
 
-    fun openPage(cmid: String) {
-        viewModelScope.launch {
-            _detailState.value = _detailState.value.copy(statusMessage = "Memuat halaman...")
-            runCatching { container.moodleCourseScraper.fetchPageModule(cmid) }
-                .onSuccess { _detailState.value = _detailState.value.copy(pagePreview = it, statusMessage = null) }
-                .onFailure { _detailState.value = _detailState.value.copy(statusMessage = it.message) }
-        }
+    private var previewJob: Job? = null
+
+    fun openPage(cmid: String) = loadPreview("Memuat halaman…") {
+        val page = container.moodleCourseScraper.fetchPageModule(cmid)
+        _detailState.update { it.copy(pagePreview = page) }
     }
 
-    fun openFolder(cmid: String) {
-        viewModelScope.launch {
-            _detailState.value = _detailState.value.copy(statusMessage = "Memuat berkas folder...")
-            runCatching { container.moodleCourseScraper.fetchFolderModule(cmid) }
-                .onSuccess { _detailState.value = _detailState.value.copy(folderPreview = it, statusMessage = null) }
-                .onFailure { _detailState.value = _detailState.value.copy(statusMessage = it.message) }
-        }
+    fun openFolder(cmid: String) = loadPreview("Memuat isi folder…") {
+        val folder = container.moodleCourseScraper.fetchFolderModule(cmid)
+        _detailState.update { it.copy(folderPreview = folder) }
     }
 
-    fun dismissPreview() {
-        _detailState.value = _detailState.value.copy(pagePreview = null, folderPreview = null, statusMessage = null)
-    }
-
-    fun downloadAndOpenFile(context: Context, fileName: String, url: String) {
-        viewModelScope.launch {
-            _detailState.value = _detailState.value.copy(statusMessage = "Mengunduh $fileName...")
-            val target = DownloadPaths.targetFor(context.cacheDir, url, fileName, "materi.bin")
-            val safeName = target.name
-            val res = container.sessionCoordinator.downloadAuthenticatedFile(url, target)
-            res.onSuccess { file ->
-                _detailState.value = _detailState.value.copy(statusMessage = null)
-                if (FileViewerKind.of(fileName) != FileViewerKind.OTHER) {
-                    // PDF / xlsx / gambar dipratinjau langsung di aplikasi.
-                    _detailState.value = _detailState.value.copy(viewerTarget = ViewerTarget(file.path, fileName))
-                    return@onSuccess
-                }
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { context.startActivity(intent) }.onFailure {
-                    _detailState.value = _detailState.value.copy(statusMessage = "Tidak ada aplikasi pembuka untuk $safeName.")
-                }
-            }.onFailure { err ->
-                _detailState.value = _detailState.value.copy(statusMessage = err.message ?: "Gagal mengunduh file.")
+    private fun loadPreview(label: String, load: suspend () -> Unit) {
+        previewJob?.cancel()
+        _detailState.update { it.copy(busyLabel = label, notice = null) }
+        previewJob = viewModelScope.launch {
+            try {
+                load()
+                _detailState.update { it.copy(busyLabel = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _detailState.update { it.copy(busyLabel = null, notice = UserErrors.message(e, "Gagal memuat isi materi.")) }
             }
         }
     }
 
-    fun consumeViewerTarget() {
-        _detailState.value = _detailState.value.copy(viewerTarget = null)
+    fun dismissPreview() {
+        _detailState.update { it.copy(pagePreview = null, folderPreview = null) }
     }
 
-    fun showStatus(msg: String) {
-        _detailState.value = _detailState.value.copy(statusMessage = msg)
+    val files = FileOpener(
+        scope = viewModelScope,
+        // Koordinator baru dibuat saat pertama dipakai, bukan di konstruktor.
+        download = { dir, url, title, onProgress -> container.sessionCoordinator.downloadMaterial(dir, url, title, onProgress) },
+        onReady = { target -> _detailState.update { it.copy(viewerTarget = target) } },
+        onError = ::showNotice,
+    )
+
+    fun openFile(context: Context, name: String, url: String) {
+        dismissNotice()
+        files.open(context, name, url)
+    }
+
+    fun consumeViewerTarget() {
+        _detailState.update { it.copy(viewerTarget = null) }
+    }
+
+    fun showNotice(message: String) {
+        _detailState.update { it.copy(notice = message) }
+    }
+
+    fun dismissNotice() {
+        _detailState.update { it.copy(notice = null) }
     }
 
     fun ssoUrlFor(targetUrl: String): String = container.spadaScraper.resolveGatewaySsoUrl(targetUrl)
