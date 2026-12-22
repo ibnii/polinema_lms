@@ -59,7 +59,7 @@ class SessionCoordinatorTest {
         // 3. Retried Moodle call succeeds
         moodleServer.enqueue(MockResponse().setBody("<html><h1>Tugas Akhir</h1></html>"))
 
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val spada = SpadaScraper(
             client = client,
@@ -80,7 +80,7 @@ class SessionCoordinatorTest {
     }
 
     private fun coordinatorWith(store: InMemorySessionStore): SessionCoordinator {
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
         val client = PolinemaHttpClient(jar)
         val spada = SpadaScraper(
             client = client,
@@ -121,7 +121,7 @@ class SessionCoordinatorTest {
             siakad.enqueue(MockResponse().setBody("{\"output\":\"ok\"}"))
             siakad.enqueue(MockResponse().setBody("<html><body>beranda</body></html>"))
             val store = InMemorySessionStore()
-            val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+            val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
             val client = PolinemaHttpClient(jar)
             val spada = SpadaScraper(client, spadaServer.url("/spada/").toString(), moodleServer.url("/").toString())
             val coordinator = SessionCoordinator(store, client, jar, SiakadScraper(client, base), spada)
@@ -175,7 +175,7 @@ class SessionCoordinatorTest {
                 ),
             )
         }
-        val jar = PersistentCookieJar(allowedHosts = setOf("siakad.polinema.ac.id"))
+        val jar = CampusCookieJar(allowedHosts = setOf("siakad.polinema.ac.id"))
         SessionCoordinator(store, PolinemaHttpClient(jar), jar, siakadScraper = null, spadaScraper = SpadaScraper(PolinemaHttpClient(jar)))
         assertEquals("ci_session=abc", jar.exportHeaderForHost("siakad.polinema.ac.id"))
     }
@@ -199,7 +199,7 @@ class SessionCoordinatorTest {
             siakad.enqueue(MockResponse().setBody(page)) // presensi
             siakad.enqueue(MockResponse().setBody(table)) // ajax
             val store = storeWithName("BUDI")
-            val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
+            val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))
             val client = PolinemaHttpClient(jar)
             val coordinator = SessionCoordinator(
                 store, client, jar, siakadScraper = null, spadaScraper = SpadaScraper(client),
@@ -216,5 +216,23 @@ class SessionCoordinatorTest {
         } finally {
             siakad.shutdown()
         }
+    }
+
+    /** Poin 6: halaman login setelah sesi diperbarui bukan jawaban yang sah. */
+    @Test
+    fun loginPageAfterRefreshIsAnErrorNotContent() = runTest {
+        val login = "<html><form action='/login/index.php'>Log in</form></html>"
+        moodleServer.enqueue(MockResponse().setBody(login))
+        spadaServer.enqueue(MockResponse().setBody("<script>var IDXPG = 'tok123';</script>"))
+        spadaServer.enqueue(MockResponse().setBody("ok"))
+        spadaServer.enqueue(MockResponse().setBody("ok"))
+        moodleServer.enqueue(MockResponse().setBody(login)) // halaman depan saat handshake
+        moodleServer.enqueue(MockResponse().setBody(login)) // percobaan ulang
+
+        val coordinator = coordinatorWith(storeWithName("BUDI"))
+        val thrown = runCatching {
+            coordinator.fetchMoodleHtml(moodleServer.url("/mod/assign/view.php?id=99").toString())
+        }.exceptionOrNull()
+        assertTrue("$thrown", thrown is MoodleLoginRequiredException)
     }
 }

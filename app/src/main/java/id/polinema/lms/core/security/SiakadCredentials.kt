@@ -43,11 +43,11 @@ object SiakadCredentials {
     }
 
     /**
-     * Minta password tersimpan untuk [nim]. Bila hanya ada satu akun, sistem boleh memilihnya
+     * Minta password tersimpan untuk [nim] saja, bukan akun lain di password manager. Sistem boleh memilihnya
      * tanpa interaksi (`isAutoSelectAllowed`). Tidak ada/ditolak → null.
      */
     suspend fun request(context: Context, nim: String): String? {
-        val request = GetCredentialRequest(listOf(GetPasswordOption(isAutoSelectAllowed = true)))
+        val request = GetCredentialRequest(listOf(GetPasswordOption(allowedUserIds = setOf(nim.trim()), isAutoSelectAllowed = true)))
         return try {
             val credential = CredentialManager.create(context).getCredential(context, request).credential
             (credential as? PasswordCredential)

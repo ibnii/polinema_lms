@@ -1,5 +1,6 @@
 package id.polinema.lms.core.security
 
+import id.polinema.lms.core.network.FileSource
 import java.io.File
 
 /**
@@ -8,7 +9,7 @@ import java.io.File
  * di HP yang sama.
  */
 object LocalFileWiper {
-    val ACCOUNT_CACHE_DIRS = listOf("downloads", "inline_images")
+    val ACCOUNT_CACHE_DIRS = listOf("downloads", "inline_images", FileSource.DIR)
 
     /** @return true bila semua folder berhasil dihapus (atau memang tidak ada). */
     fun wipeAccountFiles(cacheDir: File): Boolean =

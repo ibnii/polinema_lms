@@ -2,6 +2,7 @@ package id.polinema.lms.core.network
 
 import id.polinema.lms.core.model.CourseSummary
 import id.polinema.lms.core.model.UserProfile
+import id.polinema.lms.core.scraper.MoodleCourseScraper
 import id.polinema.lms.core.scraper.PresensiSnapshot
 import id.polinema.lms.core.scraper.SiakadAuthResult
 import id.polinema.lms.core.scraper.SiakadLoginRequiredException
@@ -11,6 +12,12 @@ import id.polinema.lms.core.scraper.SpadaScraper
 import id.polinema.lms.core.scraper.TaskTreeResult
 import id.polinema.lms.core.security.SessionCredentials
 import id.polinema.lms.core.security.SessionStore
+import java.io.File
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.ProtocolException
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,18 +27,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.io.InterruptedIOException
-import java.net.ConnectException
-import java.net.ProtocolException
-import java.net.UnknownHostException
 
-class SessionExpiredException : Exception("Sesi mahasiswa tidak ditemukan. Silakan masuk ulang.")
+class SessionExpiredException : Exception("Sesi mahasiswa tidak ditemukan. Silakan masuk ulang."), HasUserMessage
+
+/** Moodle tetap meminta login setelah sesi SPADA diperbarui. */
+class MoodleLoginRequiredException : Exception("Moodle meminta login ulang. Coba lagi sebentar lagi."), HasUserMessage
 
 class SessionCoordinator(
     private val sessionStore: SessionStore,
     private val httpClient: PolinemaHttpClient,
-    private val cookieJar: PersistentCookieJar,
+    private val cookieJar: CampusCookieJar,
     private val siakadScraper: SiakadScraper?,
     private val spadaScraper: SpadaScraper,
     private val presensiScraper: SiakadPresensiScraper? = null,
@@ -137,7 +142,10 @@ class SessionCoordinator(
         }
         if (first != null && !needsLogin(first)) return@foreground first
         refreshSpadaAndMoodle(creds.lastAuthEpochMs)
-        httpClient.get(url, headers = headers)
+        httpClient.get(url, headers = headers).also { second ->
+            // Halaman biasa yang kebetulan memuat tautan login tetap punya tautan keluar.
+            if (needsLogin(second) && !second.body.contains("/login/logout.php")) throw MoodleLoginRequiredException()
+        }
     }
 
     suspend fun fetchMoodleHtml(
@@ -184,14 +192,48 @@ class SessionCoordinator(
     }
 
     /** Unduh berkas, atau pakai salinan di cache bila isinya masih sama (juga saat offline). */
-    suspend fun downloadAuthenticatedFile(url: String, targetFile: File): Result<File> {
+    suspend fun downloadAuthenticatedFile(
+        url: String,
+        targetFile: File,
+        nameFor: ((finalUrl: String, disposition: String?, contentType: String?) -> String)? = null,
+        onProgress: (Float?) -> Unit = {},
+    ): Result<File> {
         // Revisi materi ada di URL-nya: isi URL yang sama tidak pernah berubah.
-        if (DownloadPaths.isImmutable(url) && targetFile.length() > 0L) return Result.success(targetFile)
+        if (DownloadPaths.isImmutable(url) && targetFile.length() > 0L) {
+            targetFile.setLastModified(System.currentTimeMillis())
+            return Result.success(targetFile)
+        }
         val creds = ensureSession()
-        val first = httpClient.downloadToFile(url, targetFile, reuseCached = true)
+        val first = httpClient.downloadToFile(url, targetFile, reuseCached = true, nameFor = nameFor, onProgress = onProgress)
         if (first.isSuccess || first.exceptionOrNull() !is SessionExpiredException) return first
         refreshSpadaAndMoodle(creds.lastAuthEpochMs)
-        return httpClient.downloadToFile(url, targetFile, reuseCached = true)
+        return httpClient.downloadToFile(url, targetFile, reuseCached = true, nameFor = nameFor, onProgress = onProgress)
+    }
+
+    private val downloadLocks = ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * Unduh materi atau lampiran ke `cache/downloads/` dengan nama yang diberikan server. Halaman
+     * perantara `mod/resource` diikuti sekali ke berkasnya. Permintaan kedua untuk [url] yang sama
+     * menunggu yang pertama, lalu memakai hasilnya.
+     */
+    suspend fun downloadMaterial(
+        cacheDir: File,
+        url: String,
+        title: String,
+        onProgress: (Float?) -> Unit = {},
+    ): Result<File> = downloadLocks.getOrPut(url) { Mutex() }.withLock {
+        val target = DownloadPaths.cachedFor(cacheDir, url) ?: DownloadPaths.targetFor(cacheDir, url, title, "materi.bin")
+        val nameFor = { finalUrl: String, disposition: String?, type: String? ->
+            DownloadPaths.resolveName(title, disposition, finalUrl, type)
+        }
+        val first = downloadAuthenticatedFile(url, target, nameFor, onProgress)
+        val page = first.exceptionOrNull() as? HtmlInsteadOfFileException ?: return@withLock first
+        val fileUrl = withContext(Dispatchers.Default) { MoodleCourseScraper.findResourceFile(page.html, page.finalUrl) }
+            ?: return@withLock first
+        // Dicari dari URL berkasnya, bukan halamannya: revisi baru punya URL baru.
+        val fileTarget = DownloadPaths.cachedFor(cacheDir, fileUrl) ?: DownloadPaths.targetFor(cacheDir, fileUrl, title, "materi.bin")
+        downloadAuthenticatedFile(fileUrl, fileTarget, nameFor, onProgress)
     }
 
     suspend fun fetchTaskTree(): TaskTreeResult = withContext(Dispatchers.Default) {
@@ -243,7 +285,10 @@ class SessionCoordinator(
         if (cookieJar.exportHeaderForHost(SIAKAD_HOST).isBlank()) {
             sessionStore.load()?.siakadCookie?.let { cookieJar.seedHostCookie(SIAKAD_HOST, it) }
         }
-        val snapshot = PresensiSnapshot(System.currentTimeMillis(), scraper.fetchAll())
+        val snapshot = PresensiSnapshot(
+            System.currentTimeMillis(),
+            PresensiSnapshot.mergeWithCache(scraper.fetchAll(), cachedPresensi()?.semesters.orEmpty()),
+        )
         sessionStore.setPresensiCache(snapshot.encode())
         return snapshot
     }

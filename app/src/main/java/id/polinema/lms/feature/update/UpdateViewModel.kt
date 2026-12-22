@@ -4,15 +4,16 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import id.polinema.lms.core.network.UserErrors
 import id.polinema.lms.core.update.AppUpdater
 import id.polinema.lms.core.update.ReleaseInfo
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 
 sealed interface UpdatePhase {
     data object Checking : UpdatePhase
@@ -97,7 +98,7 @@ class UpdateViewModel(appContext: Context) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
-                    phase = UpdatePhase.Failed(e.message ?: "Gagal mengunduh pembaruan.", release),
+                    phase = UpdatePhase.Failed(UserErrors.message(e, "Gagal mengunduh pembaruan.", server = "GitHub"), release),
                 )
             }
         }

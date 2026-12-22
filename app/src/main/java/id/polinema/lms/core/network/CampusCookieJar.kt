@@ -5,7 +5,8 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import java.util.concurrent.ConcurrentHashMap
 
-class PersistentCookieJar(
+/** Cookie sesi kampus, hanya di memori. Yang menyimpannya ke HP adalah `SecureSessionStore`. */
+class CampusCookieJar(
     private val allowedHosts: Set<String> = DEFAULT_ALLOWED_HOSTS,
 ) : CookieJar {
 

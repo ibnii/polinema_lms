@@ -6,11 +6,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PersistentCookieJarTest {
+class CampusCookieJarTest {
 
     @Test
     fun clearCookiesVisibleToRemovesDomainWideCookiesLeakedFromSiakad() {
-        val jar = PersistentCookieJar()
+        val jar = CampusCookieJar()
         val siakadUrl = "https://siakad.polinema.ac.id/beranda".toHttpUrl()
         val slcUrl = "https://slc.polinema.ac.id/spada/".toHttpUrl()
         jar.saveFromResponse(

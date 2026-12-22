@@ -1,14 +1,8 @@
 package id.polinema.lms.feature.navigation
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import id.polinema.lms.core.ui.components.rememberHaptics
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -20,39 +14,38 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AssignmentTurnedIn
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.navigation.NamedNavArgument
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavGraphBuilder
-import id.polinema.lms.core.ui.components.LocalNavAnimatedVisibilityScope
-import id.polinema.lms.core.ui.components.LocalSharedTransitionScope
-import id.polinema.lms.core.ui.theme.LocalReducedMotion
-import id.polinema.lms.core.ui.theme.PolinemaMotion
-import android.net.Uri
-import id.polinema.lms.core.viewer.ViewerTarget
-import id.polinema.lms.feature.viewer.FileViewerScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.CancellationException
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -60,9 +53,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import id.polinema.lms.AppContainer
-import id.polinema.lms.core.model.ThemeMode
 import id.polinema.lms.core.notification.NewTaskWorker
+import id.polinema.lms.core.ui.components.LocalNavAnimatedVisibilityScope
+import id.polinema.lms.core.ui.components.LocalSharedTransitionScope
+import id.polinema.lms.core.ui.components.rememberHaptics
+import id.polinema.lms.core.ui.theme.LocalReducedMotion
+import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
+import id.polinema.lms.core.update.AppUpdater
+import id.polinema.lms.core.update.ReleaseInfo
+import id.polinema.lms.core.viewer.ViewerTarget
 import id.polinema.lms.feature.assignment.AssignmentDetailScreen
 import id.polinema.lms.feature.assignment.AssignmentViewModel
 import id.polinema.lms.feature.auth.LoginScreen
@@ -77,19 +77,21 @@ import id.polinema.lms.feature.dashboard.DashboardScreen
 import id.polinema.lms.feature.dashboard.DashboardViewModel
 import id.polinema.lms.feature.grades.GradesScreen
 import id.polinema.lms.feature.grades.GradesViewModel
-import id.polinema.lms.feature.presensi.PresensiScreen
-import id.polinema.lms.feature.presensi.PresensiViewModel
 import id.polinema.lms.feature.more.AboutScreen
 import id.polinema.lms.feature.more.MoreMenuScreen
+import id.polinema.lms.feature.presensi.PresensiScreen
+import id.polinema.lms.feature.presensi.PresensiViewModel
 import id.polinema.lms.feature.settings.SettingsScreen
-import id.polinema.lms.core.update.AppUpdater
-import id.polinema.lms.core.update.ReleaseInfo
-import id.polinema.lms.feature.update.UpdatePromptDialog
-import id.polinema.lms.feature.update.UpdateScreen
-import id.polinema.lms.feature.update.UpdateViewModel
 import id.polinema.lms.feature.settings.SettingsViewModel
 import id.polinema.lms.feature.tasks.TasksScreen
 import id.polinema.lms.feature.tasks.TasksViewModel
+import id.polinema.lms.feature.update.UpdatePromptDialog
+import id.polinema.lms.feature.update.UpdateScreen
+import id.polinema.lms.feature.update.UpdateViewModel
+import id.polinema.lms.feature.viewer.FileViewerScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 private const val HOME_ROUTE = "home"
 private const val TAB_TASKS = 1
@@ -122,12 +124,11 @@ fun PolinemaNavHost(
     onDeepLinkConsumed: () -> Unit,
     openUpdate: Boolean,
     onUpdateLinkConsumed: () -> Unit,
-    onThemeChanged: (ThemeMode) -> Unit,
 ) {
     val navController = rememberNavController()
     val colors = PolinemaTheme.colors
     val reducedMotion = LocalReducedMotion.current
-    var sessionGeneration by remember { mutableIntStateOf(0) }
+    val sessionGeneration by container.sessionGeneration.collectAsState()
     val isLoggedIn = remember(sessionGeneration) { container.sessionStore.load() != null }
     val startDestination = remember { if (isLoggedIn) HOME_ROUTE else "login" }
 
@@ -149,15 +150,16 @@ fun PolinemaNavHost(
         snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
     }
 
-    // Dibuat saat layarnya pertama dibuka, bukan semuanya saat aplikasi mulai.
-    val dashboardVm by remember(sessionGeneration) { lazy { DashboardViewModel(container) } }
-    val tasksVm by remember(sessionGeneration) { lazy { TasksViewModel(container) } }
-    val coursesVm by remember(sessionGeneration) { lazy { CoursesViewModel(container) } }
-    val assignmentVm by remember(sessionGeneration) { lazy { AssignmentViewModel(container) } }
-    val gradesVm by remember(sessionGeneration) { lazy { GradesViewModel(container) } }
-    val presensiVm by remember(sessionGeneration) { lazy { PresensiViewModel(container) } }
-    val chatVm by remember(sessionGeneration) { lazy { ChatViewModel(container) } }
-    val settingsVm by remember(sessionGeneration) { lazy { SettingsViewModel(container, appContext, onThemeChanged) } }
+    val session: ViewModelStoreOwner = viewModel<SessionViewModelStore>().let { store ->
+        remember(sessionGeneration) { store.ownerFor(sessionGeneration) }
+    }
+
+    // Logout dijalankan di luar layar, jadi perpindahannya mengikuti keadaan sesi, bukan tombolnya.
+    LaunchedEffect(isLoggedIn, currentRoute) {
+        if (!isLoggedIn && currentRoute != null && currentRoute != "login" && currentRoute != "update") {
+            navController.navigate("login") { popUpTo(0) { inclusive = true } }
+        }
+    }
 
     LaunchedEffect(deepLinkAssignCmid, isLoggedIn) {
         if (isLoggedIn && !deepLinkAssignCmid.isNullOrBlank()) {
@@ -220,8 +222,8 @@ fun PolinemaNavHost(
         bottomBar = {
             AnimatedVisibility(
                 visible = showBottomBar,
-                enter = slideInVertically(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(PolinemaMotion.SHORT)) { it } + fadeOut(),
+                enter = if (reducedMotion) EnterTransition.None else slideInVertically(tween(PolinemaMotion.MEDIUM, easing = PolinemaMotion.EaseOut)) { it } + fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else slideOutVertically(tween(PolinemaMotion.SHORT)) { it } + fadeOut(),
             ) {
                 FloatingNavBar(
                     items = BOTTOM_TABS,
@@ -248,12 +250,14 @@ fun PolinemaNavHost(
                 popExitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(PolinemaMotion.SHORT)) },
             ) {
                 screen("login") {
-                    val loginVm by remember(sessionGeneration) { lazy { LoginViewModel(container) } }
+                    val loginVm = sessionViewModel(session) { LoginViewModel(container) }
                     LoginScreen(
                         viewModel = loginVm,
                         onLoginSuccess = {
                             NewTaskWorker.schedulePeriodic(appContext)
-                            sessionGeneration++
+                            container.onLoggedIn()
+                            // Pager mengingat tab terakhir sebelum logout; akun yang baru masuk mulai dari Beranda.
+                            scope.launch { pagerState.scrollToPage(0) }
                             navController.navigate(HOME_ROUTE) {
                                 popUpTo("login") { inclusive = true }
                             }
@@ -272,17 +276,17 @@ fun PolinemaNavHost(
                     ) { page ->
                         when (BOTTOM_TABS[page].route) {
                             "dashboard" -> DashboardScreen(
-                                viewModel = dashboardVm,
+                                viewModel = sessionViewModel(session) { DashboardViewModel(container) },
                                 onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
-                                onOpenTasksWithFilter = { goToTab(TAB_TASKS) },
+                                onOpenTasks = { goToTab(TAB_TASKS) },
                                 onOpenProfile = { goToTab(TAB_MORE) },
                             )
                             "tasks" -> TasksScreen(
-                                viewModel = tasksVm,
+                                viewModel = sessionViewModel(session) { TasksViewModel(container) },
                                 onOpenTask = { cmid -> navController.navigate("assignment/$cmid") },
                             )
                             "courses" -> CoursesScreen(
-                                viewModel = coursesVm,
+                                viewModel = sessionViewModel(session) { CoursesViewModel(container) },
                                 onOpenCourse = { courseId -> navController.navigate("course/$courseId") },
                             )
                             "more" -> {
@@ -293,10 +297,7 @@ fun PolinemaNavHost(
                                     onOpenGrades = { navController.navigate("grades") },
                                     onOpenPresensi = { navController.navigate("presensi") { launchSingleTop = true } },
                                     onOpenChat = { navController.navigate("chat") },
-                                    onOpenSettings = {
-                                        settingsVm.reload()
-                                        navController.navigate("settings")
-                                    },
+                                    onOpenSettings = { navController.navigate("settings") },
                                     installedVersion = updater.installedVersion,
                                     availableUpdate = availableUpdate,
                                     onOpenUpdate = { navController.navigate("update") { launchSingleTop = true } },
@@ -314,7 +315,7 @@ fun PolinemaNavHost(
                     val courseId = entry.arguments?.getString("courseId").orEmpty()
                     CourseDetailScreen(
                         courseId = courseId,
-                        viewModel = coursesVm,
+                        viewModel = sessionViewModel(session) { CoursesViewModel(container) },
                         onBack = { navController.popBackStack() },
                         onOpenAssignment = { cmid -> navController.navigate("assignment/$cmid") },
                         onOpenViewer = { target -> navController.navigate(viewerRoute(target)) },
@@ -328,7 +329,8 @@ fun PolinemaNavHost(
                     val cmid = entry.arguments?.getString("cmid").orEmpty()
                     AssignmentDetailScreen(
                         cmid = cmid,
-                        viewModel = assignmentVm,
+                        // Satu per tugas: pilihan berkas dan unggahan tugas A tetap utuh saat tugas B dibuka.
+                        viewModel = sessionViewModel(session, key = "assignment_$cmid") { AssignmentViewModel(container) },
                         onBack = { navController.popBackStack() },
                         onOpenViewer = { target -> navController.navigate(viewerRoute(target)) },
                     )
@@ -350,21 +352,21 @@ fun PolinemaNavHost(
 
                 screen("grades") {
                     GradesScreen(
-                        viewModel = gradesVm,
+                        viewModel = sessionViewModel(session) { GradesViewModel(container) },
                         onBack = { navController.popBackStack() },
                     )
                 }
 
                 screen("presensi") {
                     PresensiScreen(
-                        viewModel = presensiVm,
+                        viewModel = sessionViewModel(session) { PresensiViewModel(container) },
                         onBack = { navController.popBackStack() },
                     )
                 }
 
                 screen("chat") {
                     ChatListScreen(
-                        viewModel = chatVm,
+                        viewModel = sessionViewModel(session) { ChatViewModel(container) },
                         onBack = { navController.popBackStack() },
                         onOpenThread = { convId, title ->
                             navController.navigate("chat/$convId?title=${Uri.encode(title)}")
@@ -384,28 +386,23 @@ fun PolinemaNavHost(
                     ChatThreadScreen(
                         convId = convId,
                         title = title,
-                        viewModel = chatVm,
+                        viewModel = sessionViewModel(session) { ChatViewModel(container) },
                         onBack = { navController.popBackStack() },
                     )
                 }
 
                 screen("settings") {
                     SettingsScreen(
-                        viewModel = settingsVm,
+                        viewModel = sessionViewModel(session) { SettingsViewModel(container, appContext) },
                         onBack = { navController.popBackStack() },
-                        onLoggedOut = {
-                            sessionGeneration++
-                            navController.navigate("login") {
-                                popUpTo(0) { inclusive = true }
-                            }
-                        },
                     )
                 }
                 screen("about") {
                     AboutScreen(onBack = { navController.popBackStack() })
                 }
                 screen("update") {
-                    val updateVm = remember { UpdateViewModel(appContext) }
+                    // Milik Activity: unduhan tetap berjalan saat halaman Pembaruan ditinggalkan.
+                    val updateVm = viewModel { UpdateViewModel(appContext) }
                     UpdateScreen(viewModel = updateVm, onBack = { navController.popBackStack() })
                 }
             }

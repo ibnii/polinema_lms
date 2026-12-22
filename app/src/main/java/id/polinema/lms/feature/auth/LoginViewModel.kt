@@ -52,6 +52,7 @@ class LoginViewModel(
         viewModelScope.launch {
             when (val res = container.sessionCoordinator.login(current.nim, current.password)) {
                 is SiakadAuthResult.Success -> {
+                    container.claimLocalData(res.profile.nim)
                     // Sinkron tugas & penjadwalan pengingat tidak ditunggu di sini: Beranda langsung
                     // menyinkronkan saat dibuka (sinkron terakhir masih kosong/basi) dengan indikatornya sendiri.
                     _state.value = _state.value.copy(

@@ -41,7 +41,7 @@ data class ReleaseInfo(
  * Pembaruan dalam aplikasi dari GitHub Releases (`ibnii/polinema_lms`).
  *
  * Satu-satunya jaringan di luar `*.polinema.ac.id`: permintaan publik tanpa cookie ke
- * `api.github.com`/`github.com` (klien OkHttp terpisah, tidak memakai `PersistentCookieJar`).
+ * `api.github.com`/`github.com` (klien OkHttp terpisah, tidak memakai `CampusCookieJar`).
  * APK diverifikasi terhadap `SHA256SUMS.txt` rilis yang sama sebelum dipasang; pemasangan
  * tetap dikonfirmasi pengguna lewat installer Android.
  */

@@ -158,8 +158,10 @@ class SecureSessionStore internal constructor(
 
     private fun write(key: String, value: String?) {
         migrateIfNeeded()
+        // Bila Keystore tetap menolak, sesi hanya hidup di memori; jangan hentikan aplikasi.
+        val sealed = value?.let { runCatching { cipher.encrypt(it, key) }.getOrNull() }
         val editor = prefs.edit()
-        if (value == null) editor.remove(key) else editor.putString(key, cipher.encrypt(value, key))
+        if (sealed == null) editor.remove(key) else editor.putString(key, sealed)
         editor.apply()
     }
 

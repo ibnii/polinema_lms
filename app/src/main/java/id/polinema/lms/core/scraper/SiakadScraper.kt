@@ -1,15 +1,16 @@
 package id.polinema.lms.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.network.PolinemaHttpClient
+import id.polinema.lms.core.network.UserErrors
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
-import java.util.Locale
 
 sealed interface SiakadAuthResult {
     data class Success(val profile: UserProfile) : SiakadAuthResult
@@ -50,8 +51,11 @@ class SiakadScraper(
                 obj["output"]?.jsonPrimitive?.content
             }.getOrNull()
 
+            // Bukan jawaban login (mis. halaman pemeliharaan dengan HTTP 200): jangan salahkan password.
+            if (parsedOut == null) return@withContext SiakadAuthResult.NetworkError(UNEXPECTED_RESPONSE_MSG)
+
             if (parsedOut != "ok") {
-                val cleanedMsg = if (!parsedOut.isNullOrBlank()) {
+                val cleanedMsg = if (parsedOut.isNotBlank()) {
                     Jsoup.parse(parsedOut).text().trim().ifBlank { DEFAULT_INVALID_MSG }
                 } else {
                     DEFAULT_INVALID_MSG
@@ -67,12 +71,14 @@ class SiakadScraper(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SiakadAuthResult.NetworkError("Koneksi ke SiAkad gagal: ${e.message ?: "timeout"}")
+            SiakadAuthResult.NetworkError(UserErrors.message(e, "Koneksi ke SiAkad gagal. Coba lagi."))
         }
     }
 
     companion object {
         const val SIAKAD_BASE_URL = "https://siakad.polinema.ac.id"
+        private const val UNEXPECTED_RESPONSE_MSG =
+            "SiAkad sedang gangguan atau dalam pemeliharaan. Coba lagi beberapa saat lagi."
         private const val DEFAULT_INVALID_MSG = "NIM atau password SiAkad salah."
 
         fun parseBeranda(html: String, nim: String): UserProfile {

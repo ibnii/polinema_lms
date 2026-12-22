@@ -24,7 +24,7 @@ class NetworkResilienceTest {
     @Before
     fun setUp() {
         server = MockWebServer().apply { start() }
-        val jar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
+        val jar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost", server.hostName))
         client = PolinemaHttpClient(jar, retryInterceptor = TransientRetryInterceptor(sleeper = {}))
     }
 
@@ -74,7 +74,7 @@ class NetworkResilienceTest {
             }
         }
         val limited = PolinemaHttpClient(
-            PersistentCookieJar(allowedHosts = setOf("macet.test")),
+            CampusCookieJar(allowedHosts = setOf("macet.test")),
             pageCallTimeoutMs = 300,
             dns = stuckDns,
         )
@@ -87,7 +87,7 @@ class NetworkResilienceTest {
 
     @Test
     fun pageLoadHasOverallDeadline() = runBlocking {
-        val jar = PersistentCookieJar(allowedHosts = setOf(server.hostName))
+        val jar = CampusCookieJar(allowedHosts = setOf(server.hostName))
         val limited = PolinemaHttpClient(jar, pageCallTimeoutMs = 300)
         server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
         val started = System.currentTimeMillis()

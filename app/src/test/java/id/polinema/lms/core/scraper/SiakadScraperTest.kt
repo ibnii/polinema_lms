@@ -1,6 +1,6 @@
 package id.polinema.lms.core.scraper
 
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -66,7 +66,7 @@ class SiakadScraperTest {
         ) // GET /beranda
 
         val client = PolinemaHttpClient(
-            cookieJar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost")),
+            cookieJar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost")),
         )
         val scraper = SiakadScraper(client, baseUrl = server.url("/").toString().trimEnd('/'))
         val result = scraper.authenticate("244107020099", "secret123")
@@ -75,5 +75,28 @@ class SiakadScraperTest {
         val profile = (result as SiakadAuthResult.Success).profile
         assertEquals("SITI AMINAH", profile.name)
         assertEquals("244107020099@polinema.ac.id", profile.email)
+    }
+
+    /** Poin 28 */
+    @Test
+    fun maintenancePageIsNotReportedAsWrongPassword() = runTest {
+        server.enqueue(MockResponse().setBody("<html>ok</html>"))
+        server.enqueue(MockResponse().setBody("<html><h1>SiAkad sedang dalam pemeliharaan</h1></html>"))
+        val client = PolinemaHttpClient(cookieJar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost")))
+        val scraper = SiakadScraper(client, baseUrl = server.url("/").toString().trimEnd('/'))
+
+        val result = scraper.authenticate("244107020099", "secret123")
+
+        assertTrue("$result", result is SiakadAuthResult.NetworkError)
+    }
+
+    @Test
+    fun rejectedLoginIsStillReportedAsInvalidCredentials() = runTest {
+        server.enqueue(MockResponse().setBody("<html>ok</html>"))
+        server.enqueue(MockResponse().setBody("""{"output":"<b>Password salah</b>"}"""))
+        val client = PolinemaHttpClient(cookieJar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost")))
+        val scraper = SiakadScraper(client, baseUrl = server.url("/").toString().trimEnd('/'))
+
+        assertEquals(SiakadAuthResult.InvalidCredentials("Password salah"), scraper.authenticate("244107020099", "x"))
     }
 }
