@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import id.polinema.lms.core.database.TaskEntity
@@ -57,19 +58,23 @@ class DeadlineReminderScheduler(
         force: Boolean = false,
     ) {
         val wm = WorkManager.getInstance(context)
-        if (force) cancelAll()
+        // Urutan batal lalu pasang dijamin di sini, tidak bergantung pada antrean WorkManager.
+        if (force) cancelAll().result.get()
 
         val planned = computeReminders(tasks, offsetsMinutes, nowMs)
         exactAlarms.replaceWith(planned.filter { it.isLastCall })
 
         val wanted = planned.mapTo(HashSet()) { it.workTag }
         val installed = HashSet<String>()
+        val pending = mutableListOf<Operation>()
         if (!force) {
             for (info in wm.getWorkInfosByTag(TAG_DEADLINE).get()) {
                 if (info.state.isFinished) continue
                 val tag = info.tags.firstOrNull { it in wanted }
-                if (tag == null) wm.cancelWorkById(info.id) else installed += tag
+                if (tag == null) pending += wm.cancelWorkById(info.id) else installed += tag
             }
+            pending.forEach { it.result.get() }
+            pending.clear()
         }
         for (item in planned) {
             if (item.workTag in installed) continue
@@ -87,8 +92,10 @@ class DeadlineReminderScheduler(
                 .addTag(item.workTag)
                 .build()
 
-            wm.enqueueUniqueWork(item.uniqueWorkName, ExistingWorkPolicy.REPLACE, request)
+            pending += wm.enqueueUniqueWork(item.uniqueWorkName, ExistingWorkPolicy.REPLACE, request)
         }
+        // Setelah reboot, sistem boleh mematikan proses begitu receiver selesai: pastikan sudah tersimpan.
+        pending.forEach { it.result.get() }
     }
 
     fun cancelForTask(cmid: String) {
@@ -103,9 +110,10 @@ class DeadlineReminderScheduler(
         WorkManager.getInstance(context).cancelAllWorkByTag(DeadlineSnooze.TAG)
     }
 
-    fun cancelAll() {
-        WorkManager.getInstance(context).cancelAllWorkByTag(TAG_DEADLINE)
+    /** @return operasi pembatalan WorkManager; tunggu hasilnya sebelum memasang pengingat baru. */
+    fun cancelAll(): Operation {
         exactAlarms.cancelAll()
+        return WorkManager.getInstance(context).cancelAllWorkByTag(TAG_DEADLINE)
     }
 
     companion object {

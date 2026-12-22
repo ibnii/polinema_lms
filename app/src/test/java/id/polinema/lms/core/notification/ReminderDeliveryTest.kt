@@ -298,7 +298,7 @@ class ReminderDeliveryTest {
     @Test
     fun rebootReinstallsRemindersAndShowsTheMissedOne() {
         save(task("1", now + 5 * hour), task("2", now + 40 * hour))
-        app.registerReceiver(RescheduleReceiver(), android.content.IntentFilter(android.content.Intent.ACTION_BOOT_COMPLETED), android.content.Context.RECEIVER_EXPORTED)
+        // Receiver-nya sudah terdaftar di manifest. Mendaftarkannya lagi di sini membuatnya jalan dua kali.
         app.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED))
         val until = System.nanoTime() + 30_000_000_000L
         // Catatan pengingat 24 jam ditulis paling akhir. Menutup database sebelum itu membuat receiver
