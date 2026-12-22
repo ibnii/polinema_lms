@@ -65,6 +65,8 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // Robolectric lambat bila satu proses; sisakan inti untuk pekerjaan lain di laptop.
+            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 3).coerceIn(1, 3) }
         }
     }
 }

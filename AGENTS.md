@@ -8,7 +8,7 @@ Referensi kontrak & logika scraping web: `/Users/ibennn/Developer/Project/Poline
 ## Tech Stack & Dependencies
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3 (tema Terang, Gelap & GitHub Dark), Navigation Compose
 - **Persistence & Security:** Room DB (KSP), SharedPreferences terenkripsi AES-256-GCM dengan kunci Android Keystore (`KeystoreCipher`, zero password storage); `security-crypto` hanya untuk migrasi sekali dari `EncryptedSharedPreferences` lama
-- **Networking & Scraping:** OkHttp (`PersistentCookieJar` terisolasi allowlist `*.polinema.ac.id`), Jsoup, Kotlinx Serialization
+- **Networking & Scraping:** OkHttp (`CampusCookieJar` terisolasi allowlist `*.polinema.ac.id`), Jsoup, Kotlinx Serialization
 - **Background & Notifications:** Android WorkManager (`PeriodicWorkRequest` cek tugas baru, default 15 menit, bisa diubah 15 menit–12 jam di Pengaturan lewat `SyncInterval` + `OneTimeWorkRequest` deadline reminders)
 - **Testing:** JUnit4, Robolectric, Room Testing, WorkManager Testing, OkHttp MockWebServer, Coroutines Test
 
@@ -22,24 +22,25 @@ polinema_lms/
 └── app/src/main/java/id/polinema/lms/
     ├── core/
     │   ├── model/                   # Kontrak domain Kotlin (UserProfile, TaskItem, Course*, Assignment*, Grade*, Chat*)
-    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema; tahun ajaran setelah `LAST_OFFICIAL_DAY` dinonaktifkan sampai kalender resminya dimasukkan), TaskWeek (minggu tugas dari judul pertemuan/deadline, untuk pencarian "minggu N"), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
-    │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), LocalFileWiper
-    │   ├── network/                 # PolinemaHttpClient, PersistentCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, RequestPriority (verifikasi latar mengalah pada permintaan pengguna), SoftRedirect, DownloadPaths
+    │   ├── domain/                  # DateUtils, AcademicCalendar (minggu 1–16 & kolom "minggu ke" kalender akademik Polinema; tahun ajaran setelah `LAST_OFFICIAL_DAY` dinonaktifkan sampai kalender resminya dimasukkan), TaskWeek (minggu tugas dari judul pertemuan/deadline, untuk pencarian "minggu N"), IcsExport (tenggat ke kalender HP), NationalHolidays (libur nasional 2026/2027), CourseFilter, TaskSyncEngine (paralel-batch), AdaptiveConcurrencyLimiter, TaskReconciler
+    │   ├── security/                # SecureSessionStore + KeystoreCipher (AES-GCM Keystore, migrasi dari EncryptedSharedPreferences), SiakadCredentials (Credential Manager), SessionScope (semua pekerjaan akun yang sedang masuk), LocalFileWiper
+    │   ├── network/                 # PolinemaHttpClient, CampusCookieJar, SessionCoordinator, IntermediateAwareTrustManager, TransientRetryInterceptor, RequestPriority (verifikasi latar mengalah pada permintaan pengguna), SoftRedirect, DownloadPaths (nama dan jenis berkas dari respons), UploadSource (unggah dialirkan dari `cache/uploads`), UserErrors (satu-satunya pemeta pesan error untuk pengguna)
     │   ├── scraper/                 # SiakadScraper, SiakadPresensiScraper (AJAX load_DataPresensiPerSemester per semester), SpadaScraper, Moodle*Scraper, DraftFilePlanner, MoodleRichText
-    │   ├── database/                # AppDatabase (v3, AutoMigration), Entities, DAOs, PageCache (isi layar per akun: detail tugas, nilai, chat)
-    │   ├── notification/            # NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
+    │   ├── database/                # AppDatabase (v4, AutoMigration), Entities (termasuk arsip tugas yang hilang dari SPADA), DAOs, PageCache (isi layar per akun: detail tugas, nilai, chat, jawaban yang belum terkirim), CacheJanitor (batas 300 MB / 180 hari)
+    │   ├── notification/            # TaskSyncRunner (satu pintu: sinkron → notifikasi → pengingat), RefreshController, SyncHealth (gagal sinkron tidak diam-diam), NotificationHelper, NewTaskWorker, DeadlineReminderScheduler, DeadlineSnooze, ExactAlarmScheduler, receivers, SyncBackoffPolicy, OemBatteryGuide
     │   ├── update/                  # AppUpdater (GitHub Releases + verifikasi SHA-256), UpdateCheckWorker (cek ±6 jam)
     │   ├── viewer/                  # HtmlBlockParser, XlsxReader, PdfDocumentHolder, AuthenticatedImageLoader
-    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (WarmCard, TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
+    │   └── ui/                      # Tema Aplikasi Hangat (Color, Type/Nunito, Theme/motion) & komponen bersama (BackTopBar, SyncErrorCard, WarmCard, TaskRow, AcademicMonthCalendar, RichHtmlView, DataGrid, SharedTransitions)
     └── feature/
         ├── auth/                    # LoginScreen & LoginViewModel
+        ├── navigation/              # PolinemaNavHost, SessionViewModel (induk ViewModel + penyimpan per sesi login)
         ├── dashboard/               # DashboardScreen (kalender akademik sebulan penuh dengan titik tenggat per tanggal, bisa dilipat jadi satu minggu dan diingat; panel tugas untuk tanggal terpilih, Berikutnya, Terlewat)
         ├── tasks/                   # TasksScreen (satu kartu per mata kuliah dengan batang per tugas, pencarian termasuk "minggu 8", verifikasi Moodle), CourseTasks (pengelompokan & pencarian)
         ├── courses/                 # CoursesScreen (petak warna dua kolom, CourseTiles: satu baris keadaan tugas per MK) & CourseDetailScreen (16 minggu, materi FileProvider)
         ├── assignment/              # AssignmentLoader (cache → halaman → form), AssignmentDetailScreen (deadline top, Online Text & Upload File, Draft vs Final)
         ├── grades/                  # GradesScreen (Overview & per MK)
         ├── chat/                    # ChatListScreen & ChatThreadScreen
-        ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app)
+        ├── viewer/                  # FileViewerScreen (PDF, .xlsx, gambar in-app), FileOpener (unduh dengan progres dan batal, lalu buka)
         ├── more/                    # MoreMenuScreen & AboutScreen (versi, privasi, kode sumber, lisensi Nunito)
         ├── presensi/                # PresensiScreen (tabel jam tidak hadir per semester dan tabel rincian, urut dari Semester 1; cache + login ulang via Credential Manager), PresensiTable (isi kedua tabel dan format jam)
         ├── settings/                # SettingsScreen (pengingat kustom ≤10, interval cek tugas, minggu aktif dari kalender akademik, baterai, tema Sistem/Terang/Gelap/GitHub Dark, pembaruan, Logout)
@@ -81,3 +82,16 @@ Gunakan JDK 17+ dari Android Studio JBR (karena system default bisa JDK 27):
    - Berkas unduhan dipakai lagi bila ETag-nya sama atau revisinya ada di URL (`DownloadPaths.isImmutable`).
    - ViewModel di `PolinemaNavHost` dibuat `lazy`; jangan melakukan I/O atau dekripsi di konstruktornya.
    - `app/src/main/baseline-prof.txt` adalah Baseline Profile aplikasi.
+11. **Sesi dan ViewModel:**
+   - ViewModel milik akun mewarisi `SessionViewModel` dan dibuat lewat `sessionViewModel(session) { ... }` di dalam layarnya. Jangan `remember { ... }`: isian hilang saat layar diputar.
+   - Logout hanya lewat `AppContainer.logout()`, yang membatalkan **dan menunggu** semua pekerjaan `SessionScope` sebelum database dikosongkan. Pekerjaan di luar ViewModel wajib memakai `sessionScope.track { }`.
+   - Detail tugas memakai satu ViewModel per `cmid` (`key`), supaya pilihan berkas dan unggahan tugas lain tidak hilang.
+   - Login memanggil `claimLocalData(nim)`: data lokal milik NIM lain dihapus walau tidak pernah logout.
+   - Navigasi mengikuti `AppContainer.sessionGeneration`, bukan callback tombol.
+12. **Sinkron dan pengingat:**
+   - Jangan memanggil `TaskSyncEngine.syncTasks` atau `DeadlineReminderScheduler` langsung dari layar; pakai `TaskSyncRunner`.
+   - Catat "terkirim" hanya setelah notifikasi benar-benar tampil. Kunci catatan pengingat memuat waktu deadline.
+   - Tugas yang disembunyikan atau diarsipkan tidak diingatkan. Untuk tampilan pakai `getActiveOnce`, bukan `getAllOnce`.
+   - Halaman Moodle tanpa penanda halaman tugas wajib menjadi error, tidak pernah "belum dikumpulkan".
+13. **Kirim final:** draft di Moodle yang dikirim, jadi perubahan di layar harus tersimpan dulu. Hasil pengiriman hanya boleh mengubah layar bila `cmid`-nya masih sama.
+14. **Pesan error:** pakai `UserErrors.message(e, cadangan)`. Pengecualian yang pesannya untuk pengguna menandai diri dengan `HasUserMessage` (jangan memeriksa nama kelas, R8 mengubahnya).
