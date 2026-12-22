@@ -1,21 +1,23 @@
 package id.polinema.lms.core.scraper
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import id.polinema.lms.core.network.HasUserMessage
 import id.polinema.lms.core.network.HttpResponseData
 import id.polinema.lms.core.network.PolinemaHttpClient
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.Locale
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 
 /** Satu baris tabel "Data Absensi Alpha, Ijin, dan Sakit Mahasiswa" SiAkad. */
 @Serializable
@@ -46,7 +48,19 @@ data class PresensiReport(
 )
 
 @Serializable
-data class SemesterPresensi(val semester: PresensiSemesterOption, val report: PresensiReport)
+data class SemesterPresensi(
+    val semester: PresensiSemesterOption,
+    val report: PresensiReport,
+    /** Gagal diambil kali ini; [report] berasal dari pengambilan sebelumnya. */
+    val isFromCache: Boolean = false,
+) {
+    val isUnavailable: Boolean get() = !report.hasTable
+
+    companion object {
+        fun unavailable(semester: PresensiSemesterOption) =
+            SemesterPresensi(semester, PresensiReport(emptyList(), null, null, null, null, hasTable = false))
+    }
+}
 
 /** Hasil presensi terakhir beserta waktu pengambilannya (disimpan terenkripsi di SessionStore). */
 @Serializable
@@ -54,6 +68,15 @@ data class PresensiSnapshot(val fetchedAtMs: Long, val semesters: List<SemesterP
     fun encode(): String = codec.encodeToString(this)
 
     companion object {
+        /** Semester yang gagal diambil memakai data tersimpannya, bila ada. */
+        fun mergeWithCache(fresh: List<SemesterPresensi>, cached: List<SemesterPresensi>): List<SemesterPresensi> {
+            val old = cached.associateBy { it.semester.value }
+            return fresh.map { entry ->
+                if (!entry.isUnavailable) return@map entry
+                old[entry.semester.value]?.takeUnless { it.isUnavailable }?.copy(isFromCache = true) ?: entry
+            }
+        }
+
         private val codec = Json { ignoreUnknownKeys = true }
 
         fun decode(raw: String?): PresensiSnapshot? =
@@ -69,7 +92,7 @@ data class PresensiPage(
 )
 
 /** Sesi SiAkad (cookie hanya di memori) sudah tidak ada/berakhir: butuh password lagi. */
-class SiakadLoginRequiredException : Exception("Sesi SiAkad berakhir. Masukkan password SiAkad untuk melihat presensi.")
+class SiakadLoginRequiredException : Exception("Sesi SiAkad berakhir. Masukkan password SiAkad untuk melihat presensi."), HasUserMessage
 
 /**
  * Mengambil rekap presensi dari SiAkad (menu Akademik → Presensi). Halaman presensi awalnya kosong;
@@ -110,11 +133,25 @@ class SiakadPresensiScraper(
         // Endpoint AJAX dipanggil sekali per semester: jalankan bersamaan (dibatasi [parallelism]),
         // urutan hasil tetap mengikuti dropdown sebelum diurutkan.
         val permits = Semaphore(parallelism.coerceAtLeast(1))
+        var firstError: Exception? = null
         val results = coroutineScope {
             page.semesters.map { option ->
-                async { permits.withPermit { fetchSemester(page, pageRes, option) } }
+                async {
+                    try {
+                        permits.withPermit { fetchSemester(page, pageRes, option) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: SiakadLoginRequiredException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Satu semester gagal tidak membuang semester lain.
+                        firstError = e
+                        SemesterPresensi.unavailable(option)
+                    }
+                }
             }.awaitAll()
         }
+        if (results.all { it.isUnavailable }) firstError?.let { throw it }
         sortNewestFirst(results)
     }
 
@@ -133,6 +170,8 @@ class SiakadPresensiScraper(
                 "Accept" to "text/html, */*; q=0.01",
             ),
         )
+        // Error server sering berupa halaman pendek yang mirip stub tanpa sesi: jangan minta password karenanya.
+        if (!res.isSuccessful && res.code != 401 && res.code != 403) error("SiAkad membalas HTTP ${res.code} saat memuat presensi.")
         ensureLoggedIn(res)
         return SemesterPresensi(option, parsePresensiTable(res.body))
     }

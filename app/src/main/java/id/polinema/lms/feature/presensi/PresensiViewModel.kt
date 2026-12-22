@@ -1,11 +1,12 @@
 package id.polinema.lms.feature.presensi
 
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
+import id.polinema.lms.core.network.UserErrors
 import id.polinema.lms.core.scraper.SemesterPresensi
 import id.polinema.lms.core.scraper.SiakadAuthResult
 import id.polinema.lms.core.scraper.SiakadLoginRequiredException
+import id.polinema.lms.feature.navigation.SessionViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +37,7 @@ data class PresensiUiState(
 
 class PresensiViewModel(
     private val container: AppContainer,
-) : ViewModel() {
+) : SessionViewModel(container) {
 
     private val coordinator get() = container.sessionCoordinator
 
@@ -87,7 +88,7 @@ class PresensiViewModel(
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    errorMessage = e.message ?: "Gagal memuat presensi dari SiAkad.",
+                    errorMessage = UserErrors.message(e, "Gagal memuat presensi dari SiAkad."),
                 )
             }
         }
@@ -179,6 +180,6 @@ class PresensiViewModel(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        SiakadAuthResult.NetworkError(e.message ?: "Gagal masuk ke SiAkad.")
+        SiakadAuthResult.NetworkError(UserErrors.message(e, "Gagal masuk ke SiAkad."))
     }
 }

@@ -27,7 +27,7 @@ data class PresensiTable(val semesters: List<PresensiSemesterRow>, val totals: P
                 val report = entry.report
                 PresensiSemesterRow(
                     name = "Semester ${index + 1}",
-                    academicYear = entry.semester.label,
+                    academicYear = entry.semester.label + if (entry.isFromCache) " · data lama" else "",
                     totals = if (!report.hasTable) null else PresensiTotals(
                         alpha = PresensiDuration.toMinutes(report.totalAlpha),
                         sakit = PresensiDuration.toMinutes(report.totalSakit),

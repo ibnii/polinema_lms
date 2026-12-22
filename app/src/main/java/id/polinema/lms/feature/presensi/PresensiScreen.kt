@@ -1,14 +1,6 @@
 package id.polinema.lms.feature.presensi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import id.polinema.lms.core.ui.components.Dp4
-import id.polinema.lms.core.ui.components.StatusBadgeRaw
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +11,24 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Visibility
@@ -36,53 +36,50 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import id.polinema.lms.feature.auth.SavePasswordDialog
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.text.input.clearText
-import id.polinema.lms.core.security.SiakadCredentials
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import id.polinema.lms.core.domain.DateUtils
+import id.polinema.lms.core.security.SiakadCredentials
+import id.polinema.lms.core.ui.components.Dp4
+import id.polinema.lms.core.ui.components.StatusBadgeRaw
 import id.polinema.lms.core.ui.components.WarmCard
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
+import id.polinema.lms.feature.auth.SavePasswordDialog
+import kotlinx.coroutines.launch
 
 @Composable
 fun PresensiScreen(
@@ -118,8 +115,8 @@ fun PresensiScreen(
                     Text(
                         when {
                             state.isLoading -> "Memperbarui dari SiAkad…"
-                            state.sessionExpired -> "Data tersimpan ${formatFetchedAt(fetchedAt)}"
-                            else -> "Diperbarui ${formatFetchedAt(fetchedAt)}"
+                            state.sessionExpired -> "Data tersimpan ${DateUtils.formatDateTimeWib(fetchedAt)}"
+                            else -> "Diperbarui ${DateUtils.formatDateTimeWib(fetchedAt)}"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
                         color = colors.textSecondary,
@@ -453,7 +450,7 @@ private fun PasswordPrompt(
         )
     }
     var visible by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.padding(16.dp)) {
+    Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         WarmCard {
             Text("Masuk ke SiAkad", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             Spacer(Modifier.height(4.dp))
@@ -541,6 +538,3 @@ private fun ExpiredBanner(onRenew: () -> Unit) {
         }
     }
 }
-
-private fun formatFetchedAt(ms: Long): String =
-    java.text.SimpleDateFormat("d MMM yyyy, HH.mm", java.util.Locale("id", "ID")).format(java.util.Date(ms))

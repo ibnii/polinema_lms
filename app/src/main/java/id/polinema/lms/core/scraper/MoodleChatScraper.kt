@@ -62,6 +62,8 @@ class MoodleChatScraper(
         methodName: String,
         buildArgs: (Long) -> JsonObject,
         allowRetry: Boolean = true,
+        /** false untuk mengirim: jawaban yang tidak terbaca belum tentu berarti gagal. */
+        retryUnreadable: Boolean = true,
     ): Pair<Long, JsonObject> {
         val ctx = resolveContext(!allowRetry)
         val url = "${moodleBaseUrl}lib/ajax/service.php?sesskey=${
@@ -83,18 +85,20 @@ class MoodleChatScraper(
             jsonBody = payload,
             headers = mapOf("Referer" to "${moodleBaseUrl}my/"),
         )
-        if (!res.isSuccessful) error("Moodle AJAX HTTP ${res.code}")
+        if (res.code == 429 || res.code in 500..599) throw MoodleServerBusyException(res.code)
+        if (!res.isSuccessful) error("Moodle menolak permintaan pesan (HTTP ${res.code}).")
 
         val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrElse {
+            if (!retryUnreadable) error(UNCERTAIN_SEND)
             if (allowRetry) {
                 cachedCtx = null
                 coordinator.refreshSpadaAndMoodle()
                 return callAjax(methodName, buildArgs, allowRetry = false)
             }
-            error("Respons AJAX Moodle tidak valid ($methodName)")
+            error("Jawaban Moodle tidak bisa dibaca. Coba lagi.")
         }
 
-        val first = arr.firstOrNull()?.jsonObject ?: error("Respons AJAX Moodle kosong")
+        val first = arr.firstOrNull()?.jsonObject ?: error(if (retryUnreadable) "Jawaban Moodle kosong. Coba lagi." else UNCERTAIN_SEND)
         val hasErr = first["error"]?.jsonPrimitive?.booleanOrNull == true
         if (hasErr) {
             val exc = first["exception"]?.jsonObject
@@ -102,9 +106,9 @@ class MoodleChatScraper(
             if (allowRetry && (code == "invalidsesskey" || code == "servicerequireslogin")) {
                 cachedCtx = null
                 coordinator.refreshSpadaAndMoodle()
-                return callAjax(methodName, buildArgs, allowRetry = false)
+                return callAjax(methodName, buildArgs, allowRetry = false, retryUnreadable = retryUnreadable)
             }
-            error(exc?.get("message")?.jsonPrimitive?.content ?: "Moodle AJAX error ($methodName)")
+            error(exc?.get("message")?.jsonPrimitive?.content ?: "Moodle menolak permintaan ini.")
         }
         val dataEl = first["data"]
         val obj = when (dataEl) {
@@ -115,12 +119,12 @@ class MoodleChatScraper(
         return ctx.userId to obj
     }
 
-    suspend fun fetchConversations(): ChatConversationsResult = withContext(Dispatchers.Default) {
+    suspend fun fetchConversations(skip: Int = 0): ChatConversationsResult = withContext(Dispatchers.Default) {
         val (userId, data) = callAjax("core_message_get_conversations", { uid ->
             buildJsonObject {
                 put("userid", uid)
-                put("limitfrom", 0)
-                put("limitnum", 40)
+                put("limitfrom", skip)
+                put("limitnum", CONVERSATION_PAGE)
                 put("type", JsonPrimitive(null as String?))
                 put("favourites", JsonPrimitive(null as String?))
                 put("mergeself", true)
@@ -174,22 +178,30 @@ class MoodleChatScraper(
         ChatConversationsResult(userId, list)
     }
 
-    suspend fun fetchMessages(convId: Long): ChatMessagesResult = withContext(Dispatchers.Default) {
+    /** @param skip jumlah pesan terbaru yang sudah dimiliki; dipakai untuk memuat pesan yang lebih lama. */
+    suspend fun fetchMessages(convId: Long, skip: Int = 0): ChatMessagesResult = withContext(Dispatchers.Default) {
         val (userId, data) = callAjax("core_message_get_conversation_messages", { uid ->
             buildJsonObject {
                 put("currentuserid", uid)
                 put("convid", convId)
-                put("limitfrom", 0)
-                put("limitnum", 50)
+                put("limitfrom", skip)
+                put("limitnum", MESSAGE_PAGE)
                 put("newest", true)
             }
         })
+        val names = (data["members"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val member = el as? JsonObject ?: return@mapNotNull null
+            val id = member["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            member["fullname"]?.jsonPrimitive?.content?.trim()?.takeIf(String::isNotBlank)?.let { id to it }
+        }.toMap()
         val msgs = (data["messages"] as? JsonArray).orEmpty().mapNotNull { el ->
             val m = el as? JsonObject ?: return@mapNotNull null
             val rawText = m["text"]?.jsonPrimitive?.content.orEmpty()
+            val sender = m["useridfrom"]?.jsonPrimitive?.longOrNull ?: 0L
             ChatMessage(
                 id = m["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
-                userIdFrom = m["useridfrom"]?.jsonPrimitive?.longOrNull ?: 0L,
+                userIdFrom = sender,
+                senderName = names[sender],
                 textHtml = MoodleUrlSecurity.sanitizeHtml(rawText),
                 textPlain = MoodleUrlSecurity.htmlToReadableText(rawText),
                 timeCreated = m["timecreated"]?.jsonPrimitive?.longOrNull ?: 0L,
@@ -211,7 +223,7 @@ class MoodleChatScraper(
                     },
                 )
             }
-        })
+        }, retryUnreadable = false)
         val sent = (data["items"] as? JsonArray)?.firstOrNull() as? JsonObject
         val raw = sent?.get("text")?.jsonPrimitive?.content ?: trimmed
         ChatMessage(
@@ -233,6 +245,11 @@ class MoodleChatScraper(
     }
 
     companion object {
+        const val MESSAGE_PAGE = 50
+        const val CONVERSATION_PAGE = 40
+        private const val UNCERTAIN_SEND =
+            "Moodle tidak memberi jawaban yang jelas. Muat ulang percakapan untuk memastikan pesan sudah terkirim sebelum mengirim lagi."
+
         private fun extractUserId(html: String): Long {
             val doc = Jsoup.parse(html)
             val candidates = listOfNotNull(

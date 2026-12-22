@@ -1,6 +1,5 @@
 package id.polinema.lms.feature.dashboard
 
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.polinema.lms.AppContainer
 import id.polinema.lms.core.database.TaskEntity
@@ -8,22 +7,24 @@ import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
 import id.polinema.lms.core.domain.HiddenTasks
 import id.polinema.lms.core.domain.TaskSyncEngine
+import id.polinema.lms.core.domain.minuteTicks
 import id.polinema.lms.core.model.TaskStatus
+import id.polinema.lms.core.notification.RefreshController
+import id.polinema.lms.core.notification.SyncHealth
+import id.polinema.lms.core.notification.SyncProblem
 import id.polinema.lms.core.ui.components.DayMark
+import id.polinema.lms.feature.navigation.SessionViewModel
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import java.time.LocalDate
 
 data class DashboardMetrics(
     /** `null` bila kalender akademik tahun ajaran ini belum tersedia. */
@@ -45,6 +46,8 @@ data class DashboardMetrics(
     val hiddenOverdue: List<TaskEntity> = emptyList(),
     val draftCount: Int = 0,
     val waitingCount: Int = 0,
+    /** Semua tugas terkumpul, tidak dipotong seperti [completedTasks]. */
+    val submittedCount: Int = 0,
     /** Semua tugas bertenggat (termasuk yang sudah terkumpul) per tanggal WIB, urut jam. */
     val tasksByDate: Map<LocalDate, List<TaskEntity>> = emptyMap(),
 )
@@ -117,6 +120,7 @@ object DashboardMetricsCalculator {
             hiddenOverdue = hiddenOverdue,
             draftCount = active.count { it.status == TaskStatus.DRAFT },
             waitingCount = future.size,
+            submittedCount = completed.size,
             tasksByDate = valid
                 .filter { it.deadlineEpochMs != null }
                 .sortedBy { it.deadlineEpochMs }
@@ -139,6 +143,8 @@ data class DashboardUiState(
     val calendarCollapsed: Boolean = false,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    /** Sinkron (termasuk yang di latar) sedang gagal; lihat [SyncHealth]. */
+    val syncProblem: SyncProblem? = null,
     val hasLoaded: Boolean = false,
 )
 
@@ -147,15 +153,21 @@ private data class MetaSnapshot(
     val seedAt: String?,
     val hidden: Set<String>,
     val calendarCollapsed: Boolean,
+    val syncProblem: SyncProblem? = null,
 )
 
 class DashboardViewModel(
     private val container: AppContainer,
-) : ViewModel() {
+) : SessionViewModel(container) {
 
-    private val refreshing = MutableStateFlow(false)
-    private val errorMsg = MutableStateFlow<String?>(null)
+    private val sync = RefreshController(viewModelScope, { container.taskSyncRunner }, "Gagal menyinkronkan data LMS.")
     private val studentName = MutableStateFlow(container.sessionStore.load()?.user?.name.orEmpty())
+
+    private val syncProblemFlow = combine(
+        container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_STATUS),
+        container.database.syncMetaDao().observeValue(SyncHealth.KEY_FAILING_SINCE),
+        SyncHealth::parse,
+    )
 
     private val syncMetaFlow = combine(
         container.database.syncMetaDao().observeValue(TaskSyncEngine.KEY_LAST_SYNC_AT),
@@ -163,12 +175,15 @@ class DashboardViewModel(
         container.database.syncMetaDao().observeValue(HiddenTasks.KEY),
         container.database.syncMetaDao().observeValue(KEY_CALENDAR_COLLAPSED),
     ) { lastSync, seedAt, hidden, collapsed -> MetaSnapshot(lastSync, seedAt, HiddenTasks.parse(hidden), collapsed == "1") }
+        // Tiap menit, agar tugas yang baru lewat tenggat pindah ke Terlewat tanpa menunggu sinkron.
+        .combine(minuteTicks()) { meta, _ -> meta }
+        .combine(syncProblemFlow) { meta, problem -> meta.copy(syncProblem = problem) }
 
     val state: StateFlow<DashboardUiState> = combine(
         container.database.taskDao().observeTasks(),
         syncMetaFlow,
-        refreshing,
-        errorMsg,
+        sync.refreshing,
+        sync.error,
     ) { tasks, meta, isSyncing, err ->
         val user = container.sessionStore.load()?.user
         val now = System.currentTimeMillis()
@@ -185,7 +200,7 @@ class DashboardViewModel(
             studentName = user?.name.orEmpty(),
             lastSyncLabel = DateUtils.formatRelativeSyncTime(lastSyncMs, now),
             initialSeedAtMs = seedAtMs,
-            submittedCount = metrics.completedTasks.size,
+            submittedCount = metrics.submittedCount,
             tasksByDate = metrics.tasksByDate,
             upcoming = listOfNotNull(metrics.nextUp) + metrics.upcoming,
             overdue = metrics.overdue,
@@ -193,6 +208,7 @@ class DashboardViewModel(
             calendarCollapsed = meta.calendarCollapsed,
             isRefreshing = isSyncing,
             errorMessage = err,
+            syncProblem = meta.syncProblem,
             hasLoaded = true,
         )
     }.combine(studentName) { s, name -> if (name.isBlank()) s else s.copy(studentName = name) }
@@ -200,7 +216,6 @@ class DashboardViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
     init {
-        refreshIfStale()
         healStudentName()
     }
 
@@ -217,60 +232,25 @@ class DashboardViewModel(
         }
     }
 
-    private fun refreshIfStale() {
+    /** Dipanggil tiap kali Beranda kembali terlihat, termasuk saat aplikasi dibuka lagi. */
+    fun refreshIfStale() {
+        if (sync.isRunning) return
         viewModelScope.launch {
             val last = container.database.syncMetaDao().getValue(TaskSyncEngine.KEY_LAST_SYNC_AT)?.toLongOrNull() ?: 0L
             if (System.currentTimeMillis() - last > 5 * 60_000L) {
-                sync(forceVerify = false)
+                sync.refresh(forceVerify = false)
             }
         }
     }
 
-    private var refreshJob: Job? = null
-
-    /**
-     * Refresh ulang membatalkan sync yang masih berjalan (pembatalan kooperatif) lalu memulai yang
-     * baru; hasil verifikasi yang sudah tersimpan per tugas tidak hilang. Keluar layar membatalkan
-     * otomatis lewat `viewModelScope`.
-     */
-    fun refreshNow() = sync(forceVerify = true)
-
-    private fun sync(forceVerify: Boolean) {
-        val previous = refreshJob
-        refreshing.value = true
-        errorMsg.value = null
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            previous?.cancelAndJoin()
-            try {
-                val self = coroutineContext[Job]
-                val summary = container.taskSyncEngine.syncTasks(
-                    verifyLimit = 10,
-                    forceVerify = forceVerify,
-                    // Daftar sudah tampil: verifikasi Moodle lanjut di latar tanpa indikator loading.
-                    onTasksReady = { if (refreshJob === self) refreshing.value = false },
-                )
-                if (summary.newTasks.isNotEmpty()) {
-                    container.notificationHelper.notifyNewTasks(summary.newTasks)
-                }
-                val allTasks = container.database.taskDao().getAllOnce()
-                container.deadlineScheduler.rescheduleAll(
-                    allTasks,
-                    container.sessionStore.getReminderOffsetsMinutes(),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                errorMsg.value = err.message ?: "Gagal menyinkronkan data LMS."
-            } finally {
-                if (refreshJob === coroutineContext[Job]) refreshing.value = false
-            }
-        }
-        refreshJob = job
-        job.start()
-    }
+    fun refreshNow() = sync.refresh()
 
     fun setHidden(cmid: String, hidden: Boolean) {
-        viewModelScope.launch { HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden) }
+        viewModelScope.launch {
+            HiddenTasks.setHidden(container.database.syncMetaDao(), cmid, hidden)
+            // Ditampilkan lagi = diingatkan lagi, tetapi pengingat yang sudah lewat tidak ikut berbunyi.
+            container.taskSyncRunner.rescheduleReminders(skipMissed = { it.cmid == cmid })
+        }
     }
 
     fun setCalendarCollapsed(collapsed: Boolean) {
@@ -281,9 +261,7 @@ class DashboardViewModel(
 
     fun moodleUrlFor(task: TaskEntity): String = container.spadaScraper.resolveGatewaySsoUrl(task.url)
 
-    fun dismissError() {
-        errorMsg.value = null
-    }
+    fun dismissError() = sync.dismissError()
 
     private companion object {
         const val KEY_CALENDAR_COLLAPSED = "dashboard_calendar_collapsed"

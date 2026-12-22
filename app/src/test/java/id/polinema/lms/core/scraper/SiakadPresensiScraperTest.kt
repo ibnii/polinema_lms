@@ -1,7 +1,7 @@
 package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.network.HttpResponseData
-import id.polinema.lms.core.network.PersistentCookieJar
+import id.polinema.lms.core.network.CampusCookieJar
 import id.polinema.lms.core.network.PolinemaHttpClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -114,7 +114,7 @@ class SiakadPresensiScraperTest {
         loadPageUrl: () -> String? = { null },
         savePageUrl: (String?) -> Unit = {},
     ) = SiakadPresensiScraper(
-        PolinemaHttpClient(cookieJar = PersistentCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))),
+        PolinemaHttpClient(cookieJar = CampusCookieJar(allowedHosts = setOf("127.0.0.1", "localhost"))),
         base,
         loadPageUrl = loadPageUrl,
         savePageUrl = savePageUrl,
@@ -218,5 +218,37 @@ class SiakadPresensiScraperTest {
     fun sumsHourMinuteDurations() {
         assertEquals("6:30", PresensiDuration.sum(listOf("4:0", "2:30", null, "")))
         assertEquals("1:10", PresensiDuration.sum(listOf("0:40", "0:30")))
+    }
+
+    /** Poin 93 */
+    @Test
+    fun oneFailingSemesterDoesNotDiscardTheOthers() = runTest {
+        val report = PresensiReport(emptyList(), "1", "0", "0", "1", hasTable = true)
+        val s1 = PresensiSemesterOption("1", "2024/2025 Ganjil")
+        val s2 = PresensiSemesterOption("2", "2024/2025 Genap")
+        val s3 = PresensiSemesterOption("3", "2025/2026 Ganjil")
+        val fresh = listOf(SemesterPresensi(s3, report), SemesterPresensi.unavailable(s2), SemesterPresensi.unavailable(s1))
+        val merged = PresensiSnapshot.mergeWithCache(fresh, listOf(SemesterPresensi(s2, report.copy(totalAlpha = "7"))))
+        assertEquals(listOf(true, true, false), merged.map { it.report.hasTable })
+        assertEquals("7", merged[1].report.totalAlpha)
+        assertEquals(listOf(false, true, false), merged.map { it.isFromCache })
+    }
+
+    @Test
+    fun serverErrorInOneSemesterIsMarkedUnavailable() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            val localPage = page.replace("https://siakad.polinema.ac.id", base)
+            server.dispatcher = siakadDispatcher(localPage, mapOf("20252" to table, "20261" to emptyTable))
+            val result = localScraper(base).fetchAll()
+            assertEquals(listOf(false, false, true), result.map { it.isUnavailable })
+
+            server.dispatcher = siakadDispatcher(localPage, emptyMap())
+            assertTrue(runCatching { localScraper(base).fetchAll() }.isFailure)
+        } finally {
+            server.shutdown()
+        }
     }
 }

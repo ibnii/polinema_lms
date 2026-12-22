@@ -2,6 +2,7 @@ package id.polinema.lms.core.scraper
 
 import id.polinema.lms.core.model.ActivityType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoodleCourseAndGradesTest {
@@ -70,5 +71,40 @@ class MoodleCourseAndGradesTest {
         assertEquals("90,00", report.totalGrade)
         assertEquals(1, report.items.size)
         assertEquals("120", report.items.single().cmid)
+    }
+
+    /** Poin 54 */
+    @Test
+    fun courseGradesRejectsNonNumericCourseId() = kotlinx.coroutines.runBlocking {
+        val jar = id.polinema.lms.core.network.CampusCookieJar()
+        val client = id.polinema.lms.core.network.PolinemaHttpClient(jar)
+        val coordinator = id.polinema.lms.core.network.SessionCoordinator(
+            id.polinema.lms.core.security.InMemorySessionStore(), client, jar, null, SpadaScraper(client),
+        )
+        val thrown = runCatching { MoodleGradesScraper(coordinator).fetchCourseGrades("1&userid=2") }.exceptionOrNull()
+        assertTrue("$thrown", thrown is IllegalArgumentException)
+    }
+
+    /** Poin 14: halaman perantara mod/resource. */
+    @Test
+    fun findsTheFileBehindAnIntermediateResourcePage() {
+        val page = "https://lmsslc.polinema.ac.id/mod/resource/view.php?id=5"
+        val target = "https://lmsslc.polinema.ac.id/pluginfile.php/9/mod_resource/content/1/Modul.pdf"
+        assertEquals(target, MoodleCourseScraper.findResourceFile("""<div class="resourceworkaround">Klik <a href="$target">Modul</a></div>""", page))
+        assertEquals(target, MoodleCourseScraper.findResourceFile("""<object data="/pluginfile.php/9/mod_resource/content/1/Modul.pdf"></object>""", page))
+        assertEquals(null, MoodleCourseScraper.findResourceFile("""<div role="main"><a href="https://jahat.example/pluginfile.php/1/x.pdf">x</a><a href="/course/view.php?id=1">y</a></div>""", page))
+    }
+
+    /** Poin 15 */
+    @Test
+    fun lecturerLabelsAreTextAndEmptySummariesTakeNoSpace() {
+        val html = """<li class="section main" id="section-1"><h3 class="sectionname">Pertemuan 1</h3><div class="summary"><p>&nbsp;</p></div>
+            <ul><li class="activity modtype_label" id="module-4"><div class="contentwithoutlink"><p>Baca bab 2 dulu</p></div></li>
+            <li class="activity modtype_resource" id="module-5"><a href="/mod/resource/view.php?id=5"><span class="instancename">Modul</span></a></li></ul></li>"""
+        val meeting = MoodleCourseScraper.parseCoursePage(html, "1").meetings.single()
+        assertEquals(listOf(true, false), meeting.activities.map { it.isLabel })
+        assertTrue(meeting.activities.first().descriptionHtml!!.contains("Baca bab 2 dulu"))
+        assertEquals(false, meeting.hasVisibleSummary)
+        assertEquals(true, meeting.copy(summaryHtml = "<p>Topik</p>").hasVisibleSummary)
     }
 }

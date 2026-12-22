@@ -46,20 +46,15 @@ object MoodleUrlSecurity {
     fun htmlToReadableText(rawHtml: String): String {
         if (rawHtml.isBlank()) return ""
         val withNewlines = rawHtml
+            // Baris baru di sumber HTML hanya spasi; yang berarti hanya <br> dan akhir blok.
+            .replace(Regex("""\s+"""), " ")
             .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("""</(p|div|li|tr|h[1-6])>""", RegexOption.IGNORE_CASE), "\n")
-        return Jsoup.parse(withNewlines).text()
+        return Jsoup.parseBodyFragment(withNewlines).body().wholeText()
+            .replace('\u00a0', ' ')
             .replace(Regex("""[ \t]+"""), " ")
+            .replace(Regex(""" ?\n ?"""), "\n")
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
-    }
-
-    fun plainTextToHtml(plain: String): String {
-        val trimmed = plain.trim()
-        if (trimmed.isBlank()) return ""
-        return trimmed.split(Regex("""\r?\n\r?\n+""")).joinToString("") { para ->
-            val escaped = org.jsoup.nodes.Entities.escape(para.trim()).replace("\n", "<br>")
-            "<p>$escaped</p>"
-        }
     }
 }

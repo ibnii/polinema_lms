@@ -20,7 +20,7 @@ class MoodleGradesScraper(
     }
 
     suspend fun fetchCourseGrades(courseId: String): CourseGradeReport = withContext(Dispatchers.Default) {
-        val html = coordinator.fetchMoodleHtml("${moodleBaseUrl}grade/report/user/index.php?id=$courseId")
+        val html = coordinator.fetchMoodleHtml("${moodleBaseUrl}grade/report/user/index.php?id=${MoodleUrlSecurity.requireMoodleId(courseId)}")
         parseUserGradeReport(html, courseId, moodleBaseUrl)
     }
 

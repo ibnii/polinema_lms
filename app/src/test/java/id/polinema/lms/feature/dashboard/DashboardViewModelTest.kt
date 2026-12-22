@@ -118,4 +118,12 @@ class DashboardViewModelTest {
         firstSeenAt = firstSeenAt,
         lastSyncedAt = firstSeenAt,
     )
+
+    /** Poin 25 */
+    @Test
+    fun submittedCountIsNotCappedByThePreviewList() {
+        val now = DateUtils.parseIndonesianDateEpochMs("20 Desember 2026 16:00")!!
+        val tasks = (1..7).map { task("$it", TaskStatus.SUBMITTED, now + it * 1_000L, now) }
+        assertEquals(7, DashboardMetricsCalculator.compute(tasks, nowMs = now).submittedCount)
+    }
 }

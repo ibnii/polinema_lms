@@ -2,7 +2,11 @@ package id.polinema.lms.feature.dashboard
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +65,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.polinema.lms.core.database.TaskEntity
 import id.polinema.lms.core.domain.AcademicCalendar
 import id.polinema.lms.core.domain.DateUtils
@@ -79,6 +84,7 @@ import id.polinema.lms.core.ui.components.monthName
 import id.polinema.lms.core.ui.components.rememberHaptics
 import id.polinema.lms.core.ui.components.rememberLiveNow
 import id.polinema.lms.core.ui.components.warmShadow
+import id.polinema.lms.core.ui.theme.LocalReducedMotion
 import id.polinema.lms.core.ui.theme.PolinemaMotion
 import id.polinema.lms.core.ui.theme.PolinemaTheme
 import id.polinema.lms.core.ui.theme.TABULAR
@@ -94,7 +100,7 @@ private const val PANEL_KEY = "panel"
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenTask: (String) -> Unit,
-    onOpenTasksWithFilter: (String) -> Unit,
+    onOpenTasks: () -> Unit,
     onOpenProfile: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
@@ -104,6 +110,11 @@ fun DashboardScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshIfStale()
+        onPauseOrDispose { }
+    }
 
     val now by rememberLiveNow(null)
     val today = DateUtils.currentTimeWib(now).toLocalDate()
@@ -146,7 +157,7 @@ fun DashboardScreen(
         undoJob?.cancel()
         undoJob = if (!hide) null else scope.launch {
             val res = snackbar.showSnackbar(
-                message = "\"${task.title}\" disembunyikan",
+                message = "\"${task.title}\" disembunyikan dan tidak diingatkan lagi",
                 actionLabel = "Urungkan",
                 withDismissAction = true,
                 duration = SnackbarDuration.Short,
@@ -264,7 +275,7 @@ fun DashboardScreen(
                             SectionHeader(
                                 "Berikutnya",
                                 actionLabel = "Semua tugas",
-                                onAction = { onOpenTasksWithFilter("ALL") },
+                                onAction = onOpenTasks,
                                 modifier = panel.padding(start = 20.dp, end = 8.dp),
                             )
                         }
@@ -319,7 +330,8 @@ fun DashboardScreen(
 
                 item(key = "sync") {
                     Text(
-                        "Sinkron ${state.lastSyncLabel}",
+                        "Sinkron ${state.lastSyncLabel}" +
+                            state.syncProblem?.let { "\nPercobaan terakhir gagal. ${it.message}" }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR),
                         color = colors.textSecondary,
                         modifier = panel.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
@@ -374,7 +386,17 @@ private fun CalendarHeader(
     onProfile: () -> Unit,
 ) {
     val colors = PolinemaTheme.colors
-    val spin by animateFloatAsState(if (refreshing) 360f else 0f, tween(if (refreshing) 900 else 0), label = "spin")
+    // Berputar selama sinkron berjalan; diam bila animasi sistem dimatikan.
+    val spin = if (refreshing && !LocalReducedMotion.current) {
+        rememberInfiniteTransition(label = "spin").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+            label = "spin",
+        ).value
+    } else {
+        0f
+    }
     val unit = if (collapsed) "Minggu" else "Bulan"
     Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,7 +409,7 @@ private fun CalendarHeader(
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
             IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Segarkan", tint = colors.textSecondary, modifier = Modifier.rotate(spin))
+                Icon(Icons.Outlined.Refresh, contentDescription = if (refreshing) "Sedang menyegarkan" else "Segarkan", tint = colors.textSecondary, modifier = Modifier.rotate(spin))
             }
             Box(
                 modifier = Modifier
@@ -477,7 +499,7 @@ private fun DayHeader(date: LocalDate, isToday: Boolean, onBackToToday: () -> Un
 @Composable
 private fun OverdueHeader(count: Int, open: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
     val colors = PolinemaTheme.colors
-    val rotation by animateFloatAsState(if (open) 180f else 0f, tween(PolinemaMotion.MEDIUM), label = "chev")
+    val rotation by animateFloatAsState(if (open) 180f else 0f, tween(if (LocalReducedMotion.current) 0 else PolinemaMotion.MEDIUM), label = "chev")
     Row(
         modifier = modifier
             .clickable(role = Role.Button, onClick = onToggle)
