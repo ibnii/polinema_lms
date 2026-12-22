@@ -300,11 +300,15 @@ class ReminderDeliveryTest {
         save(task("1", now + 5 * hour), task("2", now + 40 * hour))
         app.registerReceiver(RescheduleReceiver(), android.content.IntentFilter(android.content.Intent.ACTION_BOOT_COMPLETED), android.content.Context.RECEIVER_EXPORTED)
         app.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED))
-        val until = System.nanoTime() + 5_000_000_000L
-        while ((workIds().size < 2 || posted().isEmpty()) && System.nanoTime() < until) {
+        val until = System.nanoTime() + 30_000_000_000L
+        // Catatan pengingat 24 jam ditulis paling akhir. Menutup database sebelum itu membuat receiver
+        // gagal di latar, dan error-nya menimpa test lain (UncaughtExceptionsBeforeTest).
+        fun receiverDone() = runBlocking { app.db.notificationLogDao().hasSent(key("1", 1440, now + 5 * hour)) }
+        while ((workIds().size < 2 || posted().isEmpty() || !receiverDone()) && System.nanoTime() < until) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
+        assertTrue(receiverDone())
         assertEquals(2, workIds().size)
         assertEquals(1, posted().size)
     }

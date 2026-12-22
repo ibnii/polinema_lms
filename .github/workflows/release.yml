@@ -54,6 +54,10 @@ jobs:
       - name: Unit test
         run: ./gradlew testDebugUnitTest
 
+      - name: Sebutkan test yang gagal
+        if: failure()
+        run: python3 .github/scripts/test-gagal.py
+
       - name: Build APK rilis
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}

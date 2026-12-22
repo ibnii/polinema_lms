@@ -10,6 +10,9 @@ import id.polinema.lms.core.database.AppDatabase
 import id.polinema.lms.core.model.UserProfile
 import id.polinema.lms.core.security.InMemorySessionStore
 import id.polinema.lms.core.security.SessionCredentials
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -54,7 +57,7 @@ class FakeCampus : AutoCloseable {
 
     /** Tunggu [condition] sambil menjalankan main looper (viewModelScope memakainya). */
     fun await(what: String, condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 8_000_000_000L
+        val deadline = System.nanoTime() + AWAIT_NANOS
         while (!condition()) {
             shadowOf(Looper.getMainLooper()).idle()
             check(System.nanoTime() < deadline) { "Tidak terjadi: $what. Permintaan: $requests" }
@@ -71,8 +74,19 @@ class FakeCampus : AutoCloseable {
         }
     }
 
+    /**
+     * Hentikan semua pekerjaan ViewModel dan tunggu selesai sebelum database ditutup. Tanpa ini,
+     * pekerjaan yang tertinggal gagal di latar dan error-nya menimpa test lain secara acak.
+     */
     override fun close() {
+        val stopped = CoroutineScope(Dispatchers.Default).launch { container.sessionScope.cancelAndJoinAll() }
+        await("pekerjaan sesi berhenti") { stopped.isCompleted }
         server.shutdown()
         container.database.close()
+    }
+
+    private companion object {
+        /** Longgar karena mesin CI bisa jauh lebih lambat; test yang benar tidak pernah menunggu selama ini. */
+        const val AWAIT_NANOS = 30_000_000_000L
     }
 }

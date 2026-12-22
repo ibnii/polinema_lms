@@ -223,7 +223,8 @@ class AssignmentSubmissionFlowTest {
         vm.addFilesFromUris(campus.app, listOf(slowFile("susulan.pdf", 300)))
         saveDelayMs = 700
         vm.saveDraft()
-        campus.settle(1_500)
+        campus.await("berkas terbaca") { vm.state.value.pendingFiles.isNotEmpty() && !vm.state.value.isSubmitting }
+        campus.settle()
         assertEquals(listOf("susulan.pdf"), vm.state.value.pendingFiles.map { it.name })
     }
 }
