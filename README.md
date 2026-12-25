@@ -11,8 +11,8 @@ SiAkad, SPADA, dan Moodle dalam satu aplikasi, langsung dari HP-mu.
 [![Jumlah unduhan](https://img.shields.io/github/downloads/ibnii/polinema_lms/total?label=unduhan&color=3D5AFE)](https://github.com/ibnii/polinema_lms/releases)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 
-<img src="docs/screenshots/beranda.png" width="240" alt="Beranda"> &nbsp;
-<img src="docs/screenshots/tugas.png" width="240" alt="Daftar tugas"> &nbsp;
+<img src="docs/screenshots/beranda.png" width="240" alt="Beranda: kalender akademik dan tugas hari ini"> &nbsp;
+<img src="docs/screenshots/tugas.png" width="240" alt="Tugas per mata kuliah"> &nbsp;
 <img src="docs/screenshots/matkul.png" width="240" alt="Mata kuliah">
 
 </div>
@@ -36,10 +36,10 @@ Aplikasi memberi tahu saat ada versi baru. Buka **Lainnya → Pembaruan Aplikasi
 
 ## Fitur
 
-- **Beranda**: kalender akademik sebulan penuh dengan minggu kuliah, tanggal merah, dan titik di setiap tanggal tenggat. Ketuk tanggal untuk melihat tugasnya.
-- **Tugas**: dikelompokkan per mata kuliah dan diurutkan dari tenggat terdekat. Kamu bisa mencari berdasarkan judul, mata kuliah, atau minggu (misalnya "minggu 8"), dan menyembunyikan tugas yang tidak perlu.
+- **Beranda**: kalender akademik sebulan penuh dengan minggu kuliah, tanggal merah, dan titik di setiap tanggal tenggat. Ketuk tanggal untuk melihat tugasnya, atau lipat kalender jadi satu minggu. Di bawahnya ada tugas berikutnya dan yang terlewat.
+- **Tugas**: satu kartu per mata kuliah, dengan batang yang menunjukkan tugas terkumpul dan terlewat. Kamu bisa mencari berdasarkan judul, mata kuliah, atau minggu (misalnya "minggu 8"), menyembunyikan tugas yang tidak perlu, dan mengekspor tenggat ke kalender HP.
 - **Kumpulkan tugas dari HP**: tulis jawaban atau unggah file. Status *Draft* (amber) berarti belum dikirim final, *Terkumpul* (hijau) berarti sudah.
-- **Mata kuliah dan materi**: materi 16 pertemuan. PDF, Excel, dan gambar bisa dibuka langsung di aplikasi.
+- **Mata kuliah dan materi**: petak warna per mata kuliah dengan keadaan tugasnya, dan materi 16 pertemuan. PDF, Excel, dan gambar bisa dibuka langsung di aplikasi, dan PDF tetap tajam saat diperbesar.
 - **Nilai dan pesan**: nilai per mata kuliah, serta chat Moodle dengan dosen dan teman.
 - **Presensi**: jam alpha, sakit, dan izin per semester dari SiAkad, lengkap dengan rincian per pertemuan.
 - **Notifikasi**: pemberitahuan tugas baru dan pengingat menjelang tenggat. Waktunya bisa diatur.
